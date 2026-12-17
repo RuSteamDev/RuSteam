@@ -94,12 +94,13 @@ impl Tuner {
 #[cfg(windows)]
 mod sys {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_INSUFFICIENT_BUFFER};
     use windows_sys::Win32::System::Memory::{
         GetProcessWorkingSetSizeEx, SetProcessWorkingSetSizeEx,
     };
     use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, ProcessPowerThrottling, SetProcessInformation,
+        OpenProcess, ProcessPowerThrottling, QueryFullProcessImageNameW, SetProcessInformation,
         PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
         PROCESS_POWER_THROTTLING_STATE, PROCESS_QUERY_INFORMATION, PROCESS_SET_INFORMATION,
         PROCESS_SET_QUOTA,
@@ -117,6 +118,32 @@ mod sys {
             // SAFETY: A plain system call; the returned handle is closed in `Drop`.
             let handle = unsafe { OpenProcess(ACCESS, 0, pid) };
             (!handle.is_null()).then_some(Self(handle))
+        }
+
+        /// Full image path of the process behind this handle. While the handle is open the PID
+        /// cannot be reused, so this is the identity of the process we are about to modify.
+        pub fn image_path(&self) -> Option<std::path::PathBuf> {
+            use std::os::windows::ffi::OsStringExt;
+            // Start at MAX_PATH and grow for long paths (the limit of NT paths is 32 767 chars).
+            let mut capacity: u32 = 260;
+            loop {
+                let mut buf = vec![0u16; capacity as usize];
+                let mut len = capacity;
+                // SAFETY: `buf` holds `len` UTF-16 units; the API writes at most `len` units and
+                // updates `len` to the number written (without the NUL) on success.
+                let ok =
+                    unsafe { QueryFullProcessImageNameW(self.0, 0, buf.as_mut_ptr(), &mut len) };
+                if ok != 0 {
+                    buf.truncate(len as usize);
+                    return Some(std::ffi::OsString::from_wide(&buf).into());
+                }
+                // SAFETY: Reads the error code of the immediately preceding call.
+                let insufficient = unsafe { GetLastError() } == ERROR_INSUFFICIENT_BUFFER;
+                if !insufficient || capacity >= 65_536 {
+                    return None;
+                }
+                capacity *= 2;
+            }
         }
 
         pub fn limits(&self) -> Option<(usize, usize, u32)> {
@@ -174,19 +201,52 @@ mod sys {
 }
 
 #[cfg(windows)]
+impl Tuner {
+    /// Opens `pid` and checks that the process behind the handle really is a `steamwebhelper`
+    /// inside the Steam directory. The PID list can be stale: if the process exited and the PID
+    /// was reused (for example by a game), nothing must be changed on it.
+    fn open_verified(&self, pid: u32) -> Verified {
+        let Some(handle) = sys::Handle::open(pid) else {
+            return Verified::Unavailable;
+        };
+        match handle.image_path() {
+            Some(path) if is_steam_webhelper(&path, &self.steam_root) => Verified::Ok(handle),
+            Some(_) => Verified::Foreign,
+            None => Verified::Unavailable,
+        }
+    }
+}
+
+#[cfg(windows)]
+enum Verified {
+    Ok(sys::Handle),
+    /// The PID now belongs to some other process: skip it silently.
+    Foreign,
+    /// The process could not be opened or inspected.
+    Unavailable,
+}
+
+#[cfg(windows)]
 impl Tune for Tuner {
     fn apply_hard_cap(&mut self, cap_mb: u32) -> TuneReport {
         let mut report = TuneReport::default();
         let cap = cap_mb as usize * 1024 * 1024;
         for pid in webhelper_pids(&self.steam_root) {
-            let Some(handle) = sys::Handle::open(pid) else {
-                report.failed += 1;
-                continue;
+            let handle = match self.open_verified(pid) {
+                Verified::Ok(handle) => handle,
+                Verified::Foreign => continue,
+                Verified::Unavailable => {
+                    report.failed += 1;
+                    continue;
+                }
             };
             if let std::collections::hash_map::Entry::Vacant(entry) = self.originals.entry(pid) {
-                if let Some((min, max, _flags)) = handle.limits() {
-                    entry.insert(Original { min, max });
-                }
+                // Without the original limits the cap could never be undone, so do not set it.
+                let Some((min, max, _flags)) = handle.limits() else {
+                    report.failed += 1;
+                    continue;
+                };
+                entry.insert(Original { min, max });
             }
             if handle.set_limits(1024 * 1024, cap, sys::HARDWS_MAX_ENABLE) {
                 report.processed += 1;
@@ -200,8 +260,9 @@ impl Tune for Tuner {
     fn trim(&mut self) -> TuneReport {
         let mut report = TuneReport::default();
         for pid in webhelper_pids(&self.steam_root) {
-            match sys::Handle::open(pid) {
-                Some(handle) if handle.empty_working_set() => report.processed += 1,
+            match self.open_verified(pid) {
+                Verified::Ok(handle) if handle.empty_working_set() => report.processed += 1,
+                Verified::Foreign => {}
                 _ => report.failed += 1,
             }
         }
@@ -211,8 +272,8 @@ impl Tune for Tuner {
     fn set_eco_qos(&mut self, enabled: bool) -> TuneReport {
         let mut report = TuneReport::default();
         for pid in webhelper_pids(&self.steam_root) {
-            match sys::Handle::open(pid) {
-                Some(handle) if handle.set_eco_qos(enabled) => {
+            match self.open_verified(pid) {
+                Verified::Ok(handle) if handle.set_eco_qos(enabled) => {
                     report.processed += 1;
                     if enabled {
                         self.eco.insert(pid);
@@ -220,6 +281,7 @@ impl Tune for Tuner {
                         self.eco.remove(&pid);
                     }
                 }
+                Verified::Foreign => {}
                 _ => report.failed += 1,
             }
         }
@@ -234,9 +296,9 @@ impl Tune for Tuner {
             if !live.contains(&pid) {
                 continue;
             }
-            match sys::Handle::open(pid) {
+            match self.open_verified(pid) {
                 // Write the original limits back, clearing the hard-limit flags.
-                Some(handle)
+                Verified::Ok(handle)
                     if handle.set_limits(
                         original.min,
                         original.max,
@@ -245,12 +307,13 @@ impl Tune for Tuner {
                 {
                     report.processed += 1;
                 }
+                Verified::Foreign => {}
                 _ => report.failed += 1,
             }
         }
         for pid in std::mem::take(&mut self.eco) {
             if live.contains(&pid) {
-                if let Some(handle) = sys::Handle::open(pid) {
+                if let Verified::Ok(handle) = self.open_verified(pid) {
                     handle.set_eco_qos(false);
                 }
             }
@@ -315,6 +378,30 @@ mod tests {
     fn listing_processes_never_panics() {
         let pids = webhelper_pids(Path::new(r"C:\this\folder\does-not-exist"));
         assert!(pids.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn image_path_of_own_process_matches_current_exe() {
+        // Read-only: opens our own process and queries its image path.
+        let handle = sys::Handle::open(std::process::id()).expect("open own process");
+        let path = handle.image_path().expect("image path");
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(
+            path.to_string_lossy().to_lowercase().replace("\\?\\", ""),
+            exe.to_string_lossy().to_lowercase().replace("\\?\\", "")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_process_outside_the_steam_directory_is_rejected() {
+        // Our own test executable is not a steamwebhelper, so it must be classified as foreign.
+        let tuner = Tuner::new(PathBuf::from(r"C:\this\folder\does-not-exist"));
+        assert!(matches!(
+            tuner.open_verified(std::process::id()),
+            Verified::Foreign
+        ));
     }
 
     #[cfg(windows)]
