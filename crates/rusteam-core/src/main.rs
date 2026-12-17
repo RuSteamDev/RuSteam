@@ -289,6 +289,11 @@ async fn cleanup(ctx: &Context) -> Result<()> {
 }
 
 async fn run_daemon(ctx: &Context) -> Result<()> {
+    // Two services (or this one plus the windowless app) would fight over the same Steam UI.
+    let Some(_instance) = rusteam_core::platform::acquire_single_instance(daemon::INSTANCE_NAME)
+    else {
+        bail!("RuSteam is already running; stop it first (use Quit in the RUSTEAM panel in Steam)");
+    };
     let steam = detect_steam(ctx)?;
     let params = daemon::Params {
         config: ctx.config.clone(),
@@ -299,10 +304,7 @@ async fn run_daemon(ctx: &Context) -> Result<()> {
         on_blocked: None,
     };
     info!("press Ctrl+C to stop");
-    daemon::run(params, async {
-        let _ = daemon::console_shutdown_signal().await;
-    })
-    .await
+    daemon::run(params, daemon::shutdown_signal()).await
 }
 
 fn print_anticheat(ctx: &Context, app_id: u32) -> Result<()> {
@@ -387,5 +389,49 @@ async fn main() -> Result<()> {
         Command::ArtSet(app, kind, file) => art_set(&ctx, app, kind, file).await,
         Command::ArtClear(app, kind) => art_clear(&ctx, app, kind).await,
         Command::Help => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Command> {
+        let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+        parse_args(&args)
+    }
+
+    #[test]
+    fn no_arguments_runs_the_service() {
+        assert!(matches!(parse(&[]).unwrap(), Command::Daemon));
+    }
+
+    #[test]
+    fn parses_commands_with_arguments() {
+        assert!(matches!(
+            parse(&["inject", "a b.css"]).unwrap(),
+            Command::Inject(Some(p)) if p.as_os_str() == "a b.css"
+        ));
+        assert!(matches!(
+            parse(&["anticheat", "730"]).unwrap(),
+            Command::AntiCheat(730)
+        ));
+        assert!(matches!(
+            parse(&["art", "set", "10", "hero", "x.png"]).unwrap(),
+            Command::ArtSet(10, AssetKind::Hero, _)
+        ));
+        assert!(matches!(parse(&["--help"]).unwrap(), Command::Help));
+    }
+
+    #[test]
+    fn rejects_bad_app_ids_and_unknown_commands() {
+        for bad in ["0", "-1", "abc", "4294967296", ""] {
+            let err = parse(&["anticheat", bad]).err().unwrap().to_string();
+            assert!(err.contains("invalid game ID"), "{bad}: {err}");
+        }
+        assert!(parse(&["art", "clear", "10", "bogus"]).is_err());
+        let err = parse(&["flag"]).err().unwrap().to_string();
+        assert!(err.contains("unknown command: flag") && err.contains("Usage:"));
+        assert!(parse(&["status", "extra"]).is_err());
     }
 }
