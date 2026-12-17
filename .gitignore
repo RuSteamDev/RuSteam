@@ -31,3 +31,5 @@
 .DS_Store
 Thumbs.db
 desktop.ini
+# Local agent instructions (contain a private notification topic)
+/AGENTS.md
