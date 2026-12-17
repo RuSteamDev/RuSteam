@@ -109,7 +109,7 @@ Verify downloads against `SHA256SUMS.txt`.
 
 Then open Steam: a **RUSTEAM** tab appears next to LIBRARY and COMMUNITY.
 
-**Antivirus warnings.** RuSteam is not code-signed yet, and it does things security software finds suspicious (it can start with Windows, talks to Steam's debug port and edits Steam's interface). Microsoft Defender's machine-learning heuristics may therefore occasionally flag usteam.exe (for example as `Behavior:Win32/Persistence.A!ml`) even though it is a false positive. The source is fully open, you can build it yourself (see [Building from source](#building-from-source)) and compare checksums. If Defender blocks a download, you can report it as a false positive at <https://www.microsoft.com/wdsi/filesubmission>.
+**Antivirus warnings.** RuSteam is not code-signed yet (see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)), and it does things security software finds suspicious (it can start with Windows, talks to Steam's debug port and edits Steam's interface). Microsoft Defender's machine-learning heuristics may therefore occasionally flag usteam.exe (for example as `Behavior:Win32/Persistence.A!ml`) even though it is a false positive. The source is fully open, you can build it yourself (see [Building from source](#building-from-source)) and compare checksums. If Defender blocks a download, you can report it as a false positive at <https://www.microsoft.com/wdsi/filesubmission>.
 
 ---
 

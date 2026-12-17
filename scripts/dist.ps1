@@ -10,10 +10,30 @@ Write-Host "Building RuSteam $version ..."
 cargo build --release --workspace --locked
 if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 
+# Optional code signing. Set RUSTEAM_SIGN_PFX (path to a .pfx) and RUSTEAM_SIGN_PASSWORD to sign the executables,
+# the installer and the uninstaller with signtool.exe (Windows SDK). Without them the packages are built unsigned.
+# See docs/CODE_SIGNING.md.
+$signtool = $null
+$signing = $env:RUSTEAM_SIGN_PFX -and (Test-Path $env:RUSTEAM_SIGN_PFX)
+if ($signing) {
+  $signtool = (Get-Command signtool -ErrorAction SilentlyContinue).Source
+  if (-not $signtool) {
+    $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+  }
+  if (-not $signtool) { throw 'RUSTEAM_SIGN_PFX is set but signtool.exe was not found (install the Windows SDK).' }
+}
+function Sign-File([string]$path) {
+  if (-not $signing) { return }
+  & $signtool sign /f $env:RUSTEAM_SIGN_PFX /p $env:RUSTEAM_SIGN_PASSWORD /fd sha256 /tr http://timestamp.digicert.com /td sha256 /d 'RuSteam' $path
+  if ($LASTEXITCODE -ne 0) { throw "signing failed: $path" }
+}
+
 $stage = Join-Path $root 'target\dist-staging'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 foreach ($f in 'rusteam.exe', 'rusteam-core.exe') { Copy-Item "target\release\$f" $stage }
+foreach ($f in 'rusteam.exe', 'rusteam-core.exe') { Sign-File (Join-Path $stage $f) }
 Copy-Item 'themes' (Join-Path $stage 'themes') -Recurse
 foreach ($f in 'README.md', 'CREDITS.md', 'CHANGELOG.md', 'LICENSE-MIT', 'LICENSE-APACHE') { Copy-Item $f $stage }
 
@@ -37,7 +57,13 @@ $iscc = @(
   "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
 ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if ($iscc) {
-  & $iscc "/DAppVersion=$version" "/DSourceDir=$stage" "/DOutputDirectory=$root" /Qp 'installer\rusteam.iss'
+  $isccArgs = @("/DAppVersion=$version", "/DSourceDir=$stage", "/DOutputDirectory=$root", '/Qp')
+  if ($signing) {
+    # Inno Setup signs the installer and the embedded uninstaller through this tool definition.
+    $isccArgs += '/DSignEnabled=1'
+    $isccArgs += "/Srusteamsign=`"$signtool`" sign /f `"$env:RUSTEAM_SIGN_PFX`" /p `"$env:RUSTEAM_SIGN_PASSWORD`" /fd sha256 /tr http://timestamp.digicert.com /td sha256 /d RuSteam `$f"
+  }
+  & $iscc @isccArgs 'installer\rusteam.iss'
   if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
 } else {
   Write-Warning 'Inno Setup not found; only the portable zip was produced (winget install JRSoftware.InnoSetup).'
