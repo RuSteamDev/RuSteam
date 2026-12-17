@@ -834,6 +834,48 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn watch_active_retries_when_the_file_is_temporarily_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (_tmp, dir) = themes();
+        write(&dir, "t/theme.css", "a{}");
+        // Hold the file exclusively (no sharing), like an editor or antivirus scan would.
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join("t/theme.css"))
+            .unwrap();
+        let (_active_tx, active_rx) = watch::channel(Some("t".to_string()));
+        let (tx, mut rx) = watch::channel::<Option<Arc<ThemeContent>>>(None);
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let task = tokio::spawn(watch_active_with(
+            dir.clone(),
+            active_rx,
+            tx,
+            true,
+            stop_rx,
+            Duration::from_millis(20),
+            Duration::from_millis(20),
+        ));
+
+        sleep(Duration::from_millis(150)).await;
+        assert!(css_now(&rx).is_none(), "locked file cannot be loaded yet");
+        // Release the lock without changing the file: only the retry can pick it up.
+        drop(lock);
+        timeout(Duration::from_secs(5), rx.changed())
+            .await
+            .expect("the reload should be retried after the lock is released")
+            .unwrap();
+        assert_eq!(css_now(&rx).as_deref(), Some("a{}\n"));
+
+        stop_tx.send(true).unwrap();
+        timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn watch_active_without_file_watching_still_follows_selection() {
         let (_tmp, dir) = themes();
