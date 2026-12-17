@@ -1,0 +1,13 @@
+name = "Desert Sand"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "Warm taupe-brown background with a muted sandy-gold accent."
+
+[palette.surface]
+hue = 38.0
+sat = 0.16
+light_scale = 1.05
+
+[palette.accent]
+hue = 44.0
+sat = 0.55

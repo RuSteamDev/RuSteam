@@ -1,0 +1,13 @@
+name = "Crimson Dusk"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "Wine-tinted dark background with a rose-magenta accent."
+
+[palette.surface]
+hue = 335.0
+sat = 0.22
+light_scale = 0.7
+
+[palette.accent]
+hue = 340.0
+sat = 0.7
