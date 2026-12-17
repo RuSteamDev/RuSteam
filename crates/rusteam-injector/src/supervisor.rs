@@ -196,17 +196,12 @@ async fn attach(
                     continue;
                 }
                 let current = css.borrow_and_update().clone();
-                // A stop request must not wait behind a slow update (each call can take
-                // seconds when Steam hangs); an interrupted update is reverted below.
-                let updated = tokio::select! {
-                    updated = apply(&mut session, &mut script_id, current.as_deref(), main_window) => updated,
-                    _ = shutdown.changed() => {
-                        cleanup(&mut session, &mut script_id).await;
-                        debug!(target = %title, "reverted");
-                        return;
-                    }
-                };
-                if let Err(e) = updated {
+                // Not raced against `shutdown`: dropping `apply` between registering the
+                // persistent script and storing its id would leave that script in the page for
+                // good. A stuck update is bounded by SHUTDOWN_GRACE in `run_at`.
+                if let Err(e) =
+                    apply(&mut session, &mut script_id, current.as_deref(), main_window).await
+                {
                     warn!(target = %title, error = %e, "could not update CSS");
                 }
             }
