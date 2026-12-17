@@ -5,7 +5,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$version = (Select-String -Path 'Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+$versionMatch = Select-String -Path 'Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+if (-not $versionMatch) { throw 'Could not read the version from Cargo.toml.' }
+$version = $versionMatch.Matches[0].Groups[1].Value
 Write-Host "Building RuSteam $version ..."
 cargo build --release --workspace --locked
 if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
@@ -32,7 +34,10 @@ function Sign-File([string]$path) {
 $stage = Join-Path $root 'target\dist-staging'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
-foreach ($f in 'rusteam.exe', 'rusteam-core.exe') { Copy-Item "target\release\$f" $stage }
+foreach ($f in 'rusteam.exe', 'rusteam-core.exe') {
+  if (-not (Test-Path "target\release\$f")) { throw "target\release\$f was not produced by the build." }
+  Copy-Item "target\release\$f" $stage
+}
 foreach ($f in 'rusteam.exe', 'rusteam-core.exe') { Sign-File (Join-Path $stage $f) }
 Copy-Item 'themes' (Join-Path $stage 'themes') -Recurse
 foreach ($f in 'README.md', 'CREDITS.md', 'CHANGELOG.md', 'LICENSE-MIT', 'LICENSE-APACHE') { Copy-Item $f $stage }
@@ -47,6 +52,7 @@ Copy-Item $stage $portable -Recurse
 Set-Content -Path (Join-Path $portable 'portable.flag') -Value 'This file makes RuSteam portable: config.toml, themes\ and the log are kept in this folder.' -Encoding ASCII
 $zip = Join-Path $root "RuSteam-$version-portable.zip"
 Compress-Archive -Path (Join-Path $portable '*') -DestinationPath $zip
+if (-not (Test-Path $zip)) { throw "Portable zip was not created: $zip" }
 Remove-Item $portable -Recurse -Force
 
 # Installer (requires Inno Setup 6).
@@ -65,6 +71,10 @@ if ($iscc) {
   }
   & $iscc @isccArgs 'installer\rusteam.iss'
   if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+  if (-not (Test-Path (Join-Path $root "RuSteam-$version-setup.exe"))) { throw 'ISCC succeeded but the installer was not created.' }
+} elseif ($env:CI) {
+  # A release must never silently ship without its installer.
+  throw 'Inno Setup not found (required on CI).'
 } else {
   Write-Warning 'Inno Setup not found; only the portable zip was produced (winget install JRSoftware.InnoSetup).'
 }
