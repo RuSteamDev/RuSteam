@@ -29,11 +29,11 @@ pub type Css = Option<Arc<Payload>>;
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(4);
 
-/// Runs until stopped. When `shutdown` becomes `true` (or the sender is dropped),
-/// it detaches from all targets and returns.
 /// Title of the main Steam window; the UI and bridge are only set up here.
 const MAIN_WINDOW_TITLE: &str = "Steam";
 
+/// Runs until stopped. When `shutdown` becomes `true` (or the sender is dropped),
+/// it detaches from all targets and returns.
 pub async fn run(
     port: u16,
     css: watch::Receiver<Css>,
@@ -57,7 +57,9 @@ pub(crate) async fn run_at(
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut connected = false;
 
-    loop {
+    // `changed()` only reports changes after this receiver was created; a value that is
+    // already `true` (stop requested before we started) must not be missed.
+    while !*shutdown.borrow() {
         tokio::select! {
             _ = shutdown.changed() => break,
             _ = ticker.tick() => {}
@@ -104,8 +106,16 @@ pub(crate) async fn run_at(
         }
     }
 
-    for (_, handle) in tasks {
-        let _ = timeout(SHUTDOWN_GRACE, handle).await;
+    // Wait for all targets together: each one may need several seconds to revert when Steam
+    // is unresponsive, and waiting one after another would multiply the delay by the number
+    // of windows. Whatever is still running after the grace period is aborted.
+    let mut handles: Vec<_> = tasks.into_values().collect();
+    let all_done = futures_util::future::join_all(handles.iter_mut());
+    if timeout(SHUTDOWN_GRACE, all_done).await.is_err() {
+        warn!("Some Steam windows did not detach in time; giving up on them");
+        for handle in &handles {
+            handle.abort();
+        }
     }
 }
 
@@ -117,6 +127,9 @@ async fn attach(
     mut shutdown: watch::Receiver<bool>,
     bridge: Option<Arc<dyn Bridge>>,
 ) {
+    if *shutdown.borrow() {
+        return;
+    }
     let main_window = title == MAIN_WINDOW_TITLE;
     let mut session = match Session::connect(&url, port).await {
         Ok(session) => session,
@@ -183,9 +196,17 @@ async fn attach(
                     continue;
                 }
                 let current = css.borrow_and_update().clone();
-                if let Err(e) =
-                    apply(&mut session, &mut script_id, current.as_deref(), main_window).await
-                {
+                // A stop request must not wait behind a slow update (each call can take
+                // seconds when Steam hangs); an interrupted update is reverted below.
+                let updated = tokio::select! {
+                    updated = apply(&mut session, &mut script_id, current.as_deref(), main_window) => updated,
+                    _ = shutdown.changed() => {
+                        cleanup(&mut session, &mut script_id).await;
+                        debug!(target = %title, "reverted");
+                        return;
+                    }
+                };
+                if let Err(e) = updated {
                     warn!(target = %title, error = %e, "could not update CSS");
                 }
             }
@@ -554,5 +575,100 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn returns_immediately_when_shutdown_was_already_requested() {
+        let (addr, mut rx) = fake_steam().await;
+        let (_css_tx, css_rx) = watch::channel(css("x{}"));
+        // The value is already `true` when the receiver is handed to the supervisor.
+        let (_stop_tx, stop_rx) = watch::channel(true);
+
+        timeout(
+            Duration::from_secs(2),
+            run_at(addr, FAST, css_rx, stop_rx, None),
+        )
+        .await
+        .expect("must not wait for a change that already happened");
+        assert!(rx.try_recv().is_err(), "must not connect to anything");
+    }
+
+    /// Serves three pages that answer the first three commands (the initial apply) and
+    /// then go silent, so that reverting them at shutdown times out.
+    async fn serve_hanging_pages() -> SocketAddr {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        let targets: Vec<Value> = (1..=3)
+            .map(|id| {
+                json!({"id": id.to_string(), "type": "page", "title": format!("T{id}"),
+                       "url": "u",
+                       "webSocketDebuggerUrl":
+                           format!("ws://127.0.0.1:{}/devtools/page/{id}", addr.port())})
+            })
+            .collect();
+        let body = Value::Array(targets).to_string();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let body = body.clone();
+                tokio::spawn(async move {
+                    let mut peek = [0u8; 16];
+                    let n = stream.peek(&mut peek).await.unwrap_or(0);
+                    if peek[..n].starts_with(b"GET /json") {
+                        let mut buf = [0u8; 1024];
+                        let _ = stream.read(&mut buf).await;
+                        let reply = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = stream.write_all(reply.as_bytes()).await;
+                        return;
+                    }
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                        return;
+                    };
+                    let mut answered = 0;
+                    while let Some(Ok(msg)) = ws.next().await {
+                        let Message::Text(text) = msg else { continue };
+                        if answered >= 3 {
+                            continue; // hung: never answers again
+                        }
+                        answered += 1;
+                        let req: Value = serde_json::from_str(&text).unwrap();
+                        let reply = json!({"id": req["id"], "result": {"identifier": "S"}});
+                        let _ = ws.send(Message::text(reply.to_string())).await;
+                    }
+                });
+            }
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn unresponsive_windows_are_waited_for_together_not_one_by_one() {
+        let addr = serve_hanging_pages().await;
+        let (_css_tx, css_rx) = watch::channel(css("x{}"));
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let task = tokio::spawn(run_at(addr, FAST, css_rx, stop_rx, None));
+        // Let all three windows attach and finish the initial apply.
+        sleep(Duration::from_millis(600)).await;
+
+        let started = tokio::time::Instant::now();
+        stop_tx.send(true).unwrap();
+        timeout(Duration::from_secs(20), task)
+            .await
+            .unwrap()
+            .unwrap();
+        // Sequential waiting would take about 3 x SHUTDOWN_GRACE.
+        assert!(
+            started.elapsed() < SHUTDOWN_GRACE * 2,
+            "shutdown took {:?}",
+            started.elapsed()
+        );
     }
 }
