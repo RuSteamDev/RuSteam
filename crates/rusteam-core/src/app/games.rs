@@ -245,12 +245,13 @@ impl App {
             std::fs::write(&probe, b"").map_err(|e| format!("cannot write to folder: {e}"))?;
             let _ = std::fs::remove_file(probe);
         }
-        let mut config = self.config();
-        config.backup.dir = dir.clone();
-        if dir.is_none() {
-            config.backup.auto = false;
-        }
-        self.save(&config)?;
+        self.update_config(|config| {
+            config.backup.dir = dir.clone();
+            if dir.is_none() {
+                config.backup.auto = false;
+            }
+            Ok(())
+        })?;
         Ok(json!({ "dir": dir }))
     }
 
@@ -277,9 +278,10 @@ impl App {
             })
             .await??;
         }
-        let mut config = self.config();
-        config.sgdb.api_key = key.clone();
-        self.save(&config)?;
+        self.update_config(|config| {
+            config.sgdb.api_key = key.clone();
+            Ok(())
+        })?;
         Ok(json!({ "configured": key.is_some() }))
     }
 

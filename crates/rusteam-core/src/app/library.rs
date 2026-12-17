@@ -124,9 +124,10 @@ impl App {
             .and_then(Value::as_u64)
             .filter(|m| (1..=240).contains(m))
             .ok_or("minutes must be between 1 and 240")?;
-        let mut config = self.config();
-        config.downloads.idle_minutes = minutes as u32;
-        self.save(&config)?;
+        self.update_config(|config| {
+            config.downloads.idle_minutes = minutes as u32;
+            Ok(())
+        })?;
         Ok(json!({ "idle_minutes": minutes }))
     }
 
@@ -159,11 +160,12 @@ impl App {
         }
         freezer::set_readonly(&manifest, true)
             .map_err(|e| format!("could not lock the manifest: {e}"))?;
-        let mut config = self.config();
-        if !config.freezer.apps.contains(&app_id) {
-            config.freezer.apps.push(app_id);
-        }
-        self.save(&config)?;
+        self.update_config(|config| {
+            if !config.freezer.apps.contains(&app_id) {
+                config.freezer.apps.push(app_id);
+            }
+            Ok(())
+        })?;
         Ok(json!({ "frozen": true, "steam_setting_applied": behavior.is_ok() }))
     }
 
@@ -178,9 +180,10 @@ impl App {
             &format!("(() => {{ SteamClient.Apps.SetAppAutoUpdateBehavior({app_id}, 0); return true; }})()"),
         )
         .await;
-        let mut config = self.config();
-        config.freezer.apps.retain(|id| *id != app_id);
-        self.save(&config)?;
+        self.update_config(|config| {
+            config.freezer.apps.retain(|id| *id != app_id);
+            Ok(())
+        })?;
         Ok(json!({ "frozen": false }))
     }
 
