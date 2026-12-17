@@ -51,7 +51,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 - All code comments, log and error messages, documentation and bundled theme names translated to English; theme folders renamed to English ids
 - Product name written as RuSteam
-- `rust-version` 1.75 → 1.85 (the minimum version required by dependencies)
+- `rust-version` 1.75 → 1.88 (the minimum version required by dependencies such as `image`)
 - README warning box and feature tables rewritten to match reality; experimental and impossible items are clearly marked
 - Since a RAM limit via Job Object is not possible, a per-process working-set limit is used ([findings](docs/findings.md))
 

@@ -7,7 +7,7 @@
 No Electron · No bundled Chromium · Never touches game processes · 100% free and ad-free
 
 ![Status](https://img.shields.io/badge/status-v0.1%20pre--alpha-orange)
-![Rust](https://img.shields.io/badge/rust-1.85%2B-dea584?logo=rust)
+![Rust](https://img.shields.io/badge/rust-1.88%2B-dea584?logo=rust)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
 ![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue)
 
@@ -326,7 +326,7 @@ Report vulnerabilities privately as described in [`SECURITY.md`](SECURITY.md).
 
 ## Building from source
 
-Requirements: Windows 10/11, Steam, [Rust](https://rustup.rs/) 1.85+; for the installer also [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
+Requirements: Windows 10/11, Steam, [Rust](https://rustup.rs/) 1.88+; for the installer also [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
 
 ```powershell
 git clone https://github.com/RuSteamDev/RuSteam.git
