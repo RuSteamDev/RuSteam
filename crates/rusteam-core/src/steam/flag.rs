@@ -106,8 +106,15 @@ fn is_recorded_owner(state: &State, flag: &Path) -> bool {
     if recorded == flag {
         return true;
     }
-    cfg!(windows)
-        && recorded.to_string_lossy().to_lowercase() == flag.to_string_lossy().to_lowercase()
+    // Compare component-wise so mixed `/` and `\\` separators and differing case still match.
+    cfg!(windows) && {
+        let norm = |p: &Path| -> Vec<String> {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+                .collect()
+        };
+        norm(recorded) == norm(flag)
+    }
 }
 
 fn exists(path: &Path) -> Result<bool, SteamError> {
@@ -217,5 +224,22 @@ mod tests {
 
         assert_eq!(status(&steam, &state).unwrap(), FlagStatus::Owned);
         assert_eq!(disable(&steam, &state).unwrap(), DisableOutcome::Removed);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ownership_ignores_separator_style_and_case_on_windows() {
+        let (_dir, steam, state) = fake_steam();
+        let flag = steam.debug_flag_path();
+        let mixed = flag.to_string_lossy().replace('\\', "/").to_uppercase();
+        State {
+            owned_debug_flag: Some(mixed.into()),
+            ..State::default()
+        }
+        .save(&state)
+        .unwrap();
+        fs::write(&flag, b"").unwrap();
+
+        assert_eq!(status(&steam, &state).unwrap(), FlagStatus::Owned);
     }
 }
