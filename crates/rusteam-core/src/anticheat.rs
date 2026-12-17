@@ -73,9 +73,13 @@ fn signature(lowercase_name: &str) -> Option<Kind> {
         | "easyanticheat_launcher.exe"
         | "easyanticheat_setup.exe"
         | "easyanticheat_eos_setup.exe"
+        | "easyanticheat_eos.exe"
+        | "easyanticheat_eos.sys"
+        | "easyanticheat_x64.dll"
+        | "easyanticheat_x86.dll"
         | "eac_launcher.exe" => Some(Kind::EasyAntiCheat),
         "battleye" | "beservice.exe" | "beservice_x64.exe" | "beclient.dll"
-        | "beclient_x64.dll" => Some(Kind::BattlEye),
+        | "beclient_x64.dll" | "beclient_x86.dll" | "bedaisy.sys" => Some(Kind::BattlEye),
         _ => None,
     }
 }
@@ -94,10 +98,17 @@ fn process_signature(lowercase_name: &str) -> Option<Kind> {
 
 /// Scans the game folder to a limited depth.
 pub fn scan_install_dir(dir: &Path) -> Vec<Kind> {
+    scan_complete(dir).0
+}
+
+/// Like [`scan_install_dir`], and also reports whether the scan covered everything it was meant
+/// to (`false` if a folder could not be read or the entry budget ran out).
+fn scan_complete(dir: &Path) -> (Vec<Kind>, bool) {
     let mut found = std::collections::BTreeSet::new();
     let mut budget = MAX_SCAN_ENTRIES;
-    scan(dir, 0, &mut found, &mut budget);
-    found.into_iter().collect()
+    let mut complete = true;
+    scan(dir, 0, &mut found, &mut budget, &mut complete);
+    (found.into_iter().collect(), complete)
 }
 
 fn scan(
@@ -105,12 +116,19 @@ fn scan(
     depth: usize,
     found: &mut std::collections::BTreeSet<Kind>,
     budget: &mut usize,
+    complete: &mut bool,
 ) {
     let Ok(read) = std::fs::read_dir(dir) else {
+        *complete = false;
         return;
     };
-    for entry in read.flatten() {
+    for entry in read {
+        let Ok(entry) = entry else {
+            *complete = false;
+            continue;
+        };
         if *budget == 0 {
+            *complete = false;
             return;
         }
         *budget -= 1;
@@ -119,7 +137,7 @@ fn scan(
             found.insert(kind);
         }
         if depth < MAX_SCAN_DEPTH && entry.file_type().is_ok_and(|t| t.is_dir()) {
-            scan(&entry.path(), depth + 1, found, budget);
+            scan(&entry.path(), depth + 1, found, budget, complete);
         }
     }
 }
@@ -175,11 +193,14 @@ pub fn find_install_dir(steam: &SteamInstall, app_id: u32) -> Option<PathBuf> {
         };
         let installdir = vdf_values(&text, "installdir").into_iter().next()?;
         // The install name must be a single folder name; it cannot contain `..` or a path separator.
-        if installdir.is_empty()
-            || installdir.contains(['/', '\\'])
-            || installdir == "."
-            || installdir == ".."
-        {
+        // Checking the parsed components also rejects drive prefixes such as `C:foo`, which
+        // `Path::join` would treat as a replacement of the whole base path.
+        let mut components = Path::new(&installdir).components();
+        let single_name = matches!(
+            (components.next(), components.next()),
+            (Some(std::path::Component::Normal(_)), None)
+        );
+        if !single_name || installdir.contains(['/', '\\', ':']) {
             return None;
         }
         let dir = steamapps.join("common").join(installdir);
@@ -204,11 +225,17 @@ fn check_with(install_dir: Option<PathBuf>, processes: Vec<Kind>) -> AcStatus {
             AcStatus::Detected(kinds)
         };
     };
-    kinds.extend(scan_install_dir(&dir));
+    let (scanned, complete) = scan_complete(&dir);
+    kinds.extend(scanned);
     kinds.sort();
     kinds.dedup();
     if kinds.is_empty() {
-        AcStatus::NoneFound
+        // An incomplete scan proves nothing; stay on the safe side.
+        if complete {
+            AcStatus::NoneFound
+        } else {
+            AcStatus::Unknown("game folder could not be scanned completely")
+        }
     } else {
         AcStatus::Detected(kinds)
     }
@@ -323,6 +350,47 @@ mod tests {
             .unwrap();
             assert_eq!(find_install_dir(&steam, 7), None, "{evil}");
         }
+    }
+
+    #[test]
+    fn drive_relative_install_dir_names_are_rejected() {
+        let (_dir, steam, _) = fake_steam();
+        let steamapps = steam.root().join("steamapps");
+        fs::create_dir_all(&steamapps).unwrap();
+        for evil in ["C:foo", "C:", "D:\\\\x"] {
+            fs::write(
+                steamapps.join("appmanifest_8.acf"),
+                format!("\"AppState\"\n{{\n\t\"installdir\"\t\"{evil}\"\n}}\n"),
+            )
+            .unwrap();
+            assert_eq!(find_install_dir(&steam, 8), None, "{evil}");
+        }
+    }
+
+    #[test]
+    fn unreadable_game_folder_is_unknown_not_clean() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("gone");
+        let (kinds, complete) = scan_complete(&missing);
+        assert!(kinds.is_empty() && !complete);
+        assert!(matches!(
+            check_with(Some(missing), vec![]),
+            AcStatus::Unknown(_)
+        ));
+        // A readable, clean folder is still complete.
+        touch(dir.path(), "game.exe");
+        assert!(scan_complete(dir.path()).1);
+    }
+
+    #[test]
+    fn extra_signatures_and_mixed_case_names_are_detected() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "x/BEDaisy.sys");
+        touch(dir.path(), "EasyAntiCheat_x64.DLL");
+        assert_eq!(
+            scan_install_dir(dir.path()),
+            vec![Kind::EasyAntiCheat, Kind::BattlEye]
+        );
     }
 
     #[test]
