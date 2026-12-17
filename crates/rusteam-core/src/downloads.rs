@@ -312,8 +312,12 @@ pub async fn run(app: Arc<App>, mut shutdown: watch::Receiver<bool>, poll: Durat
             _ = shutdown.changed() => return,
             _ = ticker.tick() => {}
         }
-        ticks = ticks.wrapping_add(1);
-        if ticks % ENFORCE_EVERY == 0 && app.enforce_freezes() > 0 {
+        ticks += 1;
+        let enforce_now = ticks >= ENFORCE_EVERY;
+        if enforce_now {
+            ticks = 0;
+        }
+        if enforce_now && app.enforce_freezes() > 0 {
             info!("manifest lock re-applied for frozen games");
         }
         let settings = app.download_settings();
