@@ -1,0 +1,372 @@
+//! Game page tools: technical info card (PCGamingWiki), save location/backup and artwork
+//! (SteamGridDB). Network and disk work runs via `spawn_blocking`; only results are sent to the
+//! page (nothing secret leaks other than the API key and local paths; the paths are save folders
+//! on the user's own machine).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use rusteam_injector::art::{self, AssetKind};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::App;
+use crate::anticheat;
+use crate::pcgw::{self, GameInfo};
+use crate::saves::{self, Location, PathVars};
+use crate::sgdb;
+use crate::steam::restart;
+
+type Reply = Result<Value, String>;
+
+fn app_id(args: &Value) -> Result<u32, String> {
+    args.get("app_id")
+        .and_then(Value::as_u64)
+        .and_then(|id| u32::try_from(id).ok())
+        .filter(|id| *id > 0)
+        .ok_or_else(|| "invalid game ID (app_id)".to_string())
+}
+
+fn kind(args: &Value) -> Result<AssetKind, String> {
+    args.get("kind")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "missing kind".to_string())?
+        .parse()
+}
+
+async fn blocking<T: Send + 'static>(
+    job: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(job)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Opens only https URLs of known sites in the default browser (the page cannot launch arbitrary programs).
+const OPENABLE_HOSTS: &[&str] = &[
+    "www.pcgamingwiki.com",
+    "pcgamingwiki.com",
+    "www.steamgriddb.com",
+];
+
+pub(crate) fn url_openable(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    OPENABLE_HOSTS.contains(&host)
+        && url.chars().all(|c| c.is_ascii_graphic())
+        && !url.contains(['"', '^', '&', '<', '>', '|', '%', '`'])
+}
+
+fn open_url(args: &Value) -> Reply {
+    let url = args
+        .get("url")
+        .and_then(Value::as_str)
+        .ok_or("missing url")?;
+    if !url_openable(url) {
+        return Err("this URL cannot be opened".to_string());
+    }
+    std::process::Command::new("explorer.exe")
+        .arg(url)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "opened": true }))
+}
+
+impl App {
+    pub(super) async fn dispatch_games(self: &Arc<Self>, command: &str, args: Value) -> Reply {
+        match command {
+            "game_info" => self.game_info(&args).await,
+            "open_saves" => self.open_saves(&args).await,
+            "backup_now" => self.backup_now(&args).await,
+            "restore_backup" => self.restore(&args).await,
+            "set_backup_dir" => self.set_backup_dir(&args),
+            "sgdb_set_key" => self.sgdb_set_key(&args).await,
+            "sgdb_assets" => self.sgdb_assets(&args).await,
+            "art_apply" => self.art_apply(&args).await,
+            "art_clear" => self.art_clear(&args).await,
+            "restart_steam" => self.restart_steam(),
+            "open_url" => open_url(&args),
+            "current_app" => self.current_app().await,
+            other => self.dispatch_library(other, args).await,
+        }
+    }
+
+    /// The game page currently open in the main window (`null` elsewhere).
+    async fn current_app(&self) -> Reply {
+        let app_id = art::current_app_id(self.port)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(json!({ "app_id": app_id }))
+    }
+
+    fn cache_dir(&self) -> PathBuf {
+        self.config_path.with_file_name("cache")
+    }
+
+    fn game_vars(&self, app_id: u32) -> PathVars {
+        PathVars::from_system(
+            self.steam.root(),
+            anticheat::find_install_dir(&self.steam, app_id),
+            restart::active_user_id(),
+        )
+    }
+
+    /// PCGW info and the save locations that actually exist on disk.
+    fn info_and_locations(&self, app_id: u32) -> Result<Option<(GameInfo, Vec<Location>)>, String> {
+        let store = pcgw::Store::new(self.cache_dir().join("pcgw"));
+        let Some(info) = store.get(app_id).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        let vars = self.game_vars(app_id);
+        let locations = saves::drop_nested(saves::existing_locations(&info.save_paths, &vars));
+        Ok(Some((info, locations)))
+    }
+
+    fn backup_settings(&self) -> (Option<PathBuf>, u32) {
+        let config = self.config();
+        (config.backup.dir.clone(), config.backup.keep.max(1))
+    }
+
+    async fn game_info(self: &Arc<Self>, args: &Value) -> Reply {
+        let app_id = app_id(args)?;
+        let this = Arc::clone(self);
+        let result = blocking(move || this.info_and_locations(app_id)).await??;
+        let (backup_dir, _) = self.backup_settings();
+        let backups = backup_dir
+            .as_deref()
+            .map(|dir| saves::list_backups(dir, app_id))
+            .unwrap_or_default();
+        let Some((info, locations)) = result else {
+            return Ok(json!({ "found": false }));
+        };
+        Ok(json!({
+            "found": true,
+            "frozen": self.is_frozen(app_id),
+            "page": info.page,
+            "page_url": info.page_url(),
+            "video": info.video,
+            "saves": locations,
+            "backup": {
+                "dir": backup_dir,
+                "auto": self.config().backup.auto,
+                "items": backups,
+            },
+        }))
+    }
+
+    async fn open_saves(self: &Arc<Self>, args: &Value) -> Reply {
+        let app_id = app_id(args)?;
+        let this = Arc::clone(self);
+        let (_, locations) = blocking(move || this.info_and_locations(app_id))
+            .await??
+            .ok_or("PCGamingWiki has no save information for this game")?;
+        let first = locations
+            .first()
+            .ok_or("save folder not found (the game may not have created saves yet)")?;
+        saves::open_in_explorer(first).map_err(|e| e.to_string())?;
+        Ok(json!({ "opened": first.path }))
+    }
+
+    /// Backs up the saves (shared path for the automatic backup on game exit and the manual button).
+    pub(crate) fn backup_game(&self, app_id: u32) -> Result<PathBuf, String> {
+        let (dir, keep) = self.backup_settings();
+        let dir = dir.ok_or("backup folder is not set")?;
+        let (_, locations) = self
+            .info_and_locations(app_id)?
+            .ok_or("PCGamingWiki has no save information for this game")?;
+        if locations.is_empty() {
+            return Err("no saves found to back up".to_string());
+        }
+        let mut avoid: Vec<PathBuf> = locations.iter().map(|l| l.path.clone()).collect();
+        avoid.extend(anticheat::find_install_dir(&self.steam, app_id));
+        saves::validate_backup_dir(&dir, &avoid).map_err(|e| e.to_string())?;
+        saves::create_backup(app_id, &locations, &dir, SystemTime::now(), keep as usize)
+            .map_err(|e| e.to_string())
+    }
+
+    async fn backup_now(self: &Arc<Self>, args: &Value) -> Reply {
+        let app_id = app_id(args)?;
+        let this = Arc::clone(self);
+        let path = blocking(move || this.backup_game(app_id)).await??;
+        Ok(json!({ "name": path.file_name().map(|n| n.to_string_lossy().into_owned()) }))
+    }
+
+    async fn restore(self: &Arc<Self>, args: &Value) -> Reply {
+        #[derive(Deserialize)]
+        struct Args {
+            app_id: u32,
+            name: String,
+        }
+        let Args { app_id, name } =
+            serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+        if restart::running_game_id() == Some(app_id)
+            || crate::sleep::current_game() == Some(app_id)
+        {
+            return Err(
+                "saves are not restored while the game is running; close the game first"
+                    .to_string(),
+            );
+        }
+        let (dir, _) = self.backup_settings();
+        let dir = dir.ok_or("backup folder is not set")?;
+        let this = Arc::clone(self);
+        let report = blocking(move || -> Result<saves::RestoreReport, String> {
+            // Only listed backups: a name coming from the page is never turned into a path.
+            let backup = saves::list_backups(&dir, app_id)
+                .into_iter()
+                .find(|b| b.name == name)
+                .ok_or("backup not found")?;
+            let (_, locations) = this
+                .info_and_locations(app_id)?
+                .ok_or("PCGamingWiki has no save information for this game")?;
+            saves::restore_backup(app_id, &backup.path, &locations, &dir, SystemTime::now())
+                .map_err(|e| e.to_string())
+        })
+        .await??;
+        Ok(json!(report))
+    }
+
+    fn set_backup_dir(&self, args: &Value) -> Reply {
+        let dir = match args.get("dir") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.trim().is_empty() => None,
+            Some(Value::String(s)) => Some(PathBuf::from(s.trim())),
+            _ => return Err("dir must be a string".to_string()),
+        };
+        if let Some(dir) = &dir {
+            saves::validate_backup_dir(dir, &[self.steam.root().to_path_buf()])
+                .map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(dir).map_err(|e| format!("could not create folder: {e}"))?;
+            // Writability test.
+            let probe = dir.join(".rusteam-write-test");
+            std::fs::write(&probe, b"").map_err(|e| format!("cannot write to folder: {e}"))?;
+            let _ = std::fs::remove_file(probe);
+        }
+        let mut config = self.config();
+        config.backup.dir = dir.clone();
+        if dir.is_none() {
+            config.backup.auto = false;
+        }
+        self.save(&config)?;
+        Ok(json!({ "dir": dir }))
+    }
+
+    fn sgdb_key(&self) -> Result<String, String> {
+        self.config()
+            .sgdb
+            .api_key
+            .clone()
+            .ok_or_else(|| sgdb::SgdbError::NoKey.to_string())
+    }
+
+    async fn sgdb_set_key(self: &Arc<Self>, args: &Value) -> Reply {
+        let key = match args.get("key") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(s)) if s.trim().is_empty() => None,
+            Some(Value::String(s)) => Some(s.trim().to_string()),
+            _ => return Err("key must be a string".to_string()),
+        };
+        if let Some(key) = key.clone() {
+            blocking(move || {
+                sgdb::Client::new(&key)
+                    .and_then(|client| client.check_key())
+                    .map_err(|e| e.to_string())
+            })
+            .await??;
+        }
+        let mut config = self.config();
+        config.sgdb.api_key = key.clone();
+        self.save(&config)?;
+        Ok(json!({ "configured": key.is_some() }))
+    }
+
+    async fn sgdb_assets(self: &Arc<Self>, args: &Value) -> Reply {
+        let (app_id, kind) = (app_id(args)?, kind(args)?);
+        let key = self.sgdb_key()?;
+        let assets = blocking(move || -> Result<Vec<sgdb::Asset>, String> {
+            let client = sgdb::Client::new(&key).map_err(|e| e.to_string())?;
+            let game = client
+                .game_id_for_steam_app(app_id)
+                .map_err(|e| e.to_string())?;
+            client.assets(game, kind).map_err(|e| e.to_string())
+        })
+        .await??;
+        Ok(json!({ "assets": assets }))
+    }
+
+    async fn art_apply(self: &Arc<Self>, args: &Value) -> Reply {
+        let (app_id, kind) = (app_id(args)?, kind(args)?);
+        let url = args
+            .get("url")
+            .and_then(Value::as_str)
+            .ok_or("missing url")?
+            .to_string();
+        let key = self.sgdb_key()?;
+        let png = blocking(move || -> Result<Vec<u8>, String> {
+            sgdb::Client::new(&key)
+                .and_then(|client| client.download_as_png(&url))
+                .map_err(|e| e.to_string())
+        })
+        .await??;
+        art::set_artwork(self.port, app_id, kind, &png)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(json!({ "applied": true }))
+    }
+
+    async fn art_clear(self: &Arc<Self>, args: &Value) -> Reply {
+        let (app_id, kind) = (app_id(args)?, kind(args)?);
+        art::clear_artwork(self.port, app_id, kind)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(json!({ "cleared": true }))
+    }
+
+    /// Restarts Steam (with the saved flags). The reply returns immediately; the page goes away anyway when Steam closes.
+    fn restart_steam(&self) -> Reply {
+        if let Some(app_id) = restart::running_game_id() {
+            return Err(format!(
+                "a game is running (appid {app_id}); Steam was not restarted"
+            ));
+        }
+        let steam = self.steam.clone();
+        let args = self.config().launch.steam_args();
+        std::thread::spawn(move || {
+            if let Err(e) = restart::restart_with_args(&steam, &args) {
+                tracing::warn!(error = %e, "could not restart Steam");
+            }
+        });
+        Ok(json!({ "restarting": true }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::url_openable;
+
+    #[test]
+    fn only_known_https_hosts_open() {
+        assert!(url_openable(
+            "https://www.pcgamingwiki.com/wiki/Stardew_Valley"
+        ));
+        assert!(url_openable(
+            "https://www.steamgriddb.com/profile/preferences/api"
+        ));
+        for bad in [
+            "http://www.pcgamingwiki.com/",
+            "https://evil.com/",
+            "https://www.pcgamingwiki.com.evil.com/",
+            "https://pcgamingwiki.com@evil.com/",
+            "file:///C:/Windows/System32/calc.exe",
+            "calc.exe",
+            "https://www.steamgriddb.com/a b",
+            "https://www.steamgriddb.com/?x=\"&calc",
+            "",
+        ] {
+            assert!(!url_openable(bad), "{bad}");
+        }
+    }
+}

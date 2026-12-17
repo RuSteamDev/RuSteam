@@ -1,0 +1,33 @@
+# Credits and sources
+
+RuSteam is an independent project written in pure Rust. We learned **ideas and approaches** from the projects below;
+no code was copied from them (we have our own Rust implementations). Both projects are MIT-licensed and are
+credited here out of respect for their copyright.
+
+## Projects that inspired us
+
+| Project | License | What we learned / how we used it |
+|---------|---------|----------------------------------|
+| [Project Millennium](https://github.com/SteamClientHomebrew/Millennium) — © 2026 Project Millennium | MIT | The idea of injecting CSS/JS into Steam's CEF layer, the theme folder layout (`theme.toml` + CSS), and version-compatibility concerns. RuSteam instead uses only the local CDP (Chrome DevTools Protocol) and pure Rust. |
+| [steam-easygrid](https://github.com/luthor112/steam-easygrid) — © 2025 luthor112 | MIT | The approach of applying custom Steam artwork with `SetCustomArtworkForApp`; converting images to PNG before applying them, because WebP images can crash Steam (RuSteam does this with the `image` library); and the idea of keeping artwork settings backup-friendly. |
+
+## Data and services
+
+- **[PCGamingWiki](https://www.pcgamingwiki.com/)** — the technical info card on the game page (FOV, 60 FPS cap,
+  21:9 support, ...) and save locations come from PCGamingWiki data. The data is licensed under
+  [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/); RuSteam is non-commercial,
+  shows the source in the UI, and uses a meaningful `User-Agent` on every query. Results are cached
+  locally (the limit of at most 60 requests per minute is respected).
+- **[SteamGridDB](https://www.steamgriddb.com/)** — artwork search/download. Each user enters their own free API
+  key; the key is stored only on the user's computer. The artwork belongs to its artists.
+
+## Libraries
+
+Main Rust libraries: `tokio`, `serde`, `toml`, `tracing`, `tokio-tungstenite`, `ureq`, `image`, `zip`,
+`windows-sys`, `winreg`, `directories`, `thiserror`. All are distributed under permissive licenses such as MIT
+and/or Apache-2.0; for details, see `Cargo.lock` and each library's crates.io page.
+
+## No official affiliation
+
+RuSteam is **not affiliated** with Valve Corporation, and is not endorsed or supported by it. "Steam" and the
+Steam logo are trademarks of Valve Corporation.

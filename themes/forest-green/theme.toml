@@ -1,0 +1,13 @@
+name = "Forest Green"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "Dark greenish-grey background with a soft green accent."
+
+[palette.surface]
+hue = 150
+sat = 0.22
+light_scale = 0.8
+
+[palette.accent]
+hue = 140
+sat = 0.6

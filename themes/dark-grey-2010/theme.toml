@@ -1,0 +1,14 @@
+name = "2010 Dark Grey"
+author = "RuSteam contributors"
+version = "1.1.0"
+description = "The classic Steam (2010) neutral dark-grey look with a steel-blue accent."
+
+# Palette theme: Steam's colors are remapped in HSL space at runtime (no CSS file needed).
+# surface = dark background/panels, accent = Steam-blue highlight. Fields left empty are unchanged.
+[palette.surface]
+sat = 0.00
+light_scale = 0.95
+
+[palette.accent]
+hue = 210.0
+sat = 0.50

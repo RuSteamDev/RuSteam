@@ -1,0 +1,61 @@
+# Changelog
+
+This project uses [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-17 (first public pre-release)
+
+### Added
+- Cargo workspace skeleton (`rusteam-core`, `rusteam-injector`)
+- `config.toml` management and logging
+- Steam detection (config → registry → default paths), path validation, and reading the version from the manifest
+- Debug flag file management and ownership tracking via `state.toml`
+- Debug port probing (`Closed` / `Steam` / `Other`)
+- CLI commands: `status`, `flag enable`, `flag disable`, `help`
+- `docs/findings.md`: findings verified on a real Steam client
+- CDP client (`/json` target list, WebSocket session) and CSS injection/removal
+- CLI commands: `inject [FILE]`, `uninject`
+- Theme engine: `themes/<name>/theme.toml` + CSS files, path/name validation, BOM support
+- Service mode: stays attached to Steam and applies CSS to new windows and page navigations (`Page.addScriptToEvaluateOnNewDocument`)
+- Live reload (`theme.hot_reload`); on a faulty save the previous CSS is kept
+- On shutdown (Ctrl+C, Ctrl+Break, console close, system shutdown), the Steam UI is restored to its original state
+- `themes` command, example theme `themes/example-hue-shift`
+- Performance options: the `disable_animations`, `block_background_video` and `potato_mode` bundle; works without a theme too
+- `rusteam_injector::payload`: CSS + fixed behaviors (video block) are applied and reverted as a single payload
+- Version lock: injection is stopped and rolled back on an untested Steam build; `[compat]` setting (`mode`, `allowed_builds`), `status` compatibility line
+- Game artwork: `art set APPID TYPE FILE` / `art clear APPID TYPE` (portrait, hero, logo, landscape); uses Steam's own API, no restart needed
+- In-Steam UI: RUSTEAM tab and panel in the top bar (status, performance switches, memory indicator + clear, theme picker); CDP `Runtime.addBinding` bridge, no extra port; `[ui] enabled`
+- The theme watcher now watches the active theme (a selection made in the UI is applied instantly); `theme::watch_active` replaces `theme::hot_reload`
+- Consoleless app `rusteam.exe`: starts with a double-click, log file, single-instance protection; confirmed setup on first run (debug mode, restarting Steam, start with Windows); "Start with Windows" and "Quit RuSteam" from the panel
+- The service loop was moved into `rusteam_core::daemon` (used by both programs)
+- Full README
+- CI workflow, `SECURITY.md`
+
+- In-Steam RUSTEAM panel (tab in the top bar), consoleless `rusteam.exe`: first-run questions, single instance, log, start with Windows
+- Palette theme engine (`[palette.surface]`, `[palette.accent]`) and 9 bundled palette themes (AMOLED, Midnight Purple, Neon, 2004/2010/2013 nostalgia, Red Black, Forest Green, Sunset)
+- Version lock: on a blocked build, the GUI asks "Try anyway?"; tested builds are `1794536281`, `1797451042`
+- Sleep mode: limiting the physical memory of the Steam UI processes while a game is running + EcoQoS (`sleep_mode`, `sleep_cap_mb`, `trim_when_hidden`), reverted on game exit/shutdown
+- Anti-cheat detection and AC Safe Mode (EAC/BattlEye file signatures, Vanguard process); `rusteam-core anticheat APPID`
+- PCGamingWiki card (video support) and save location lookup; opening the save folder, zip backup/restore (safety backup, zip-slip protected), automatic backup when the game closes
+- SteamGridDB client (the user's own key; the key is never sent to the page, images are converted to PNG), "RuSteam: game tools" window on the game page
+- Series grouping (Steam franchise info + game name), "Series: …" collections and one-click removal
+- Update freezer (Steam setting + read-only manifest + pause if queued)
+- Download manager: download only when idle (`GetLastInputInfo`), sleep/shut down when finished (cancelable countdown)
+- Optional Steam launch flag `-cef-disable-gpu-compositing` and "Restart Steam" from the panel
+- Installer package (Inno Setup, "Start with Windows" checkbox), portable zip (`portable.flag`), `scripts/dist.ps1`, release workflow, bundled themes copied on first launch
+- `CREDITS.md` (Project Millennium, steam-easygrid, PCGamingWiki, SteamGridDB)
+
+- Interface in 6 languages (English, Türkçe, Русский, Français, Español, Português) with a language selector in the panel; English is the default and the choice is saved in `config.toml` (`[ui] language`)
+- `rusteam-core cleanup`: reverts everything RuSteam changed; the uninstaller runs it, can optionally delete settings and data, and stops the running app first
+- Installer available in the same 6 languages; release packages are written to the project root (`RuSteam-<version>-setup.exe`, `RuSteam-<version>-portable.zip`, `SHA256SUMS.txt`)
+
+### Changed
+- All code comments, log and error messages, documentation and bundled theme names translated to English; theme folders renamed to English ids
+- Product name written as RuSteam
+- `rust-version` 1.75 → 1.85 (the minimum version required by dependencies)
+- README warning box and feature tables rewritten to match reality; experimental and impossible items are clearly marked
+- Since a RAM limit via Job Object is not possible, a per-process working-set limit is used ([findings](docs/findings.md))
+
+### Fixed
+- The `RuSteam: game tools` button now appears on every game page (library and store): the current game is read from Steam's own page URLs instead of guessing from artwork on screen
+- RuSteam silently stopping when Steam auto-updates (it now asks)
+- Cleanup of duplicate tabs/panels and leftover UI remnants

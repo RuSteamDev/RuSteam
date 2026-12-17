@@ -1,0 +1,15 @@
+name = "Neon"
+author = "RuSteam contributors"
+version = "1.1.0"
+description = "Bright cyan (neon) accent on a dark purple-black background."
+
+# Palette theme: Steam's colors are remapped in HSL space at runtime (no CSS file needed).
+# surface = dark background/panels, accent = Steam-blue highlight. Fields left empty are unchanged.
+[palette.surface]
+hue = 268.0
+sat = 0.38
+light_scale = 0.75
+
+[palette.accent]
+hue = 186.0
+sat = 1.00

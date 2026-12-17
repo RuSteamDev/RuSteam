@@ -1,0 +1,51 @@
+﻿# Builds the RuSteam release packages: installer (Inno Setup) and portable zip.
+# Usage:  powershell -ExecutionPolicy Bypass -File scripts\dist.ps1
+# Output (written to the project root): RuSteam-<version>-setup.exe, RuSteam-<version>-portable.zip, SHA256SUMS.txt
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$version = (Select-String -Path 'Cargo.toml' -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+Write-Host "Building RuSteam $version ..."
+cargo build --release --workspace --locked
+if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+
+$stage = Join-Path $root 'target\dist-staging'
+if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+New-Item -ItemType Directory -Force $stage | Out-Null
+foreach ($f in 'rusteam.exe', 'rusteam-core.exe') { Copy-Item "target\release\$f" $stage }
+Copy-Item 'themes' (Join-Path $stage 'themes') -Recurse
+foreach ($f in 'README.md', 'CREDITS.md', 'CHANGELOG.md', 'LICENSE-MIT', 'LICENSE-APACHE') { Copy-Item $f $stage }
+
+# Remove artifacts of older builds so the project root only holds the current release files.
+Get-ChildItem $root -File | Where-Object { $_.Name -match '^RuSteam-.*-(setup\.exe|portable\.zip)$' -or $_.Name -eq 'SHA256SUMS.txt' } | Remove-Item -Force
+
+# Portable build: portable.flag keeps config.toml, themes\ and the log next to the exe.
+$portable = Join-Path $root 'target\dist-portable'
+if (Test-Path $portable) { Remove-Item $portable -Recurse -Force }
+Copy-Item $stage $portable -Recurse
+Set-Content -Path (Join-Path $portable 'portable.flag') -Value 'This file makes RuSteam portable: config.toml, themes\ and the log are kept in this folder.' -Encoding ASCII
+$zip = Join-Path $root "RuSteam-$version-portable.zip"
+Compress-Archive -Path (Join-Path $portable '*') -DestinationPath $zip
+Remove-Item $portable -Recurse -Force
+
+# Installer (requires Inno Setup 6).
+$iscc = @(
+  (Get-Command iscc -ErrorAction SilentlyContinue).Source,
+  "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+  "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+  "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if ($iscc) {
+  & $iscc "/DAppVersion=$version" "/DSourceDir=$stage" "/DOutputDirectory=$root" /Qp 'installer\rusteam.iss'
+  if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+} else {
+  Write-Warning 'Inno Setup not found; only the portable zip was produced (winget install JRSoftware.InnoSetup).'
+}
+Remove-Item $stage -Recurse -Force
+
+Get-ChildItem $root -File | Where-Object { $_.Name -match '^RuSteam-.*-(setup\.exe|portable\.zip)$' } | ForEach-Object {
+  '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+} | Set-Content (Join-Path $root 'SHA256SUMS.txt') -Encoding ASCII
+Write-Host "Done. Files in ${root}:"
+Get-ChildItem $root -File | Where-Object { $_.Name -match '^RuSteam-|^SHA256SUMS' } | Select-Object Name, @{n='MB';e={[math]::Round($_.Length/1MB,2)}}

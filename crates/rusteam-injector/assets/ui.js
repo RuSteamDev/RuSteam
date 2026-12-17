@@ -1,0 +1,533 @@
+(() => {
+  /* RuSteam interface inside Steam. Bridge: window.rusteamBridge (CDP binding).
+     Note: this file uses no line comments (double slash); the script must be embeddable on a single line. */
+  const VERSION = '__UI_VERSION__';
+  if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
+  if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
+  /* Remove leftovers (tab, panel, style) from a previous RuSteam that exited abruptly. */
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal').forEach((e) => e.remove());
+  removeStale();
+  const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
+  const cleanups = [];
+  let tab = null;
+  let panel = null;
+  let nav = null;
+  let open = false;
+  let pollTimer = null;
+  let rafPending = false;
+
+  /*__I18N__*/
+
+  const CSS = `
+  #rusteam-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483000; overflow-y: auto;
+    background: #171d25; color: #c7d5e0; font-family: "Motiva Sans", Arial, sans-serif; font-size: 14px; }
+  #rusteam-panel * { box-sizing: border-box; }
+  #rusteam-panel .rs-wrap { max-width: 980px; margin: 0 auto; padding: 24px 28px 48px; }
+  #rusteam-panel h1 { font-size: 26px; font-weight: 600; color: #fff; margin: 0 0 4px; }
+  #rusteam-panel .rs-sub { color: #8f98a0; margin-bottom: 20px; }
+  #rusteam-panel .rs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  #rusteam-panel .rs-card { background: #1b2838; border-radius: 4px; padding: 16px 18px; }
+  #rusteam-panel .rs-card.wide { grid-column: 1 / -1; }
+  #rusteam-panel h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #8bc5ff; margin: 0 0 12px; font-weight: 600; }
+  #rusteam-panel .rs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0;
+    border-top: 1px solid rgba(255,255,255,.06); }
+  #rusteam-panel .rs-row:first-of-type { border-top: 0; }
+  #rusteam-panel .rs-label { color: #dcdedf; }
+  #rusteam-panel .rs-desc { color: #8f98a0; font-size: 12px; margin-top: 2px; }
+  #rusteam-panel .rs-val { color: #fff; text-align: right; }
+  #rusteam-panel .rs-ok { color: #8fd18f; } #rusteam-panel .rs-warn { color: #ffc82c; } #rusteam-panel .rs-bad { color: #ff6b6b; }
+  #rusteam-panel .rs-big { font-size: 30px; color: #fff; font-weight: 600; }
+  #rusteam-panel button.rs-btn { background: linear-gradient(90deg, #06bfff, #2d73ff); color: #fff; border: 0; border-radius: 2px;
+    padding: 8px 16px; font-size: 14px; cursor: pointer; }
+  #rusteam-panel button.rs-btn:disabled { opacity: .5; cursor: default; }
+  #rusteam-panel .rs-switch { position: relative; width: 42px; height: 22px; flex: none; }
+  #rusteam-panel .rs-switch input { opacity: 0; width: 100%; height: 100%; margin: 0; position: absolute; cursor: pointer; z-index: 1; }
+  #rusteam-panel .rs-switch span { position: absolute; inset: 0; background: #3d4450; border-radius: 11px; transition: none; }
+  #rusteam-panel .rs-switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+    background: #fff; border-radius: 50%; }
+  #rusteam-panel .rs-switch input:checked + span { background: #1a9fff; }
+  #rusteam-panel .rs-switch input:checked + span::after { left: 23px; }
+  #rusteam-panel input[type=number] { background: #0e141b; color: #dcdedf; border: 1px solid #3d4450; padding: 5px 7px; border-radius: 2px; }
+  #rusteam-panel select.rs-select { background: #0e141b; color: #dcdedf; border: 1px solid #3d4450; padding: 6px 8px; border-radius: 2px; font-size: 14px; min-width: 190px; }
+  #rusteam-panel .rs-note { color: #8f98a0; font-size: 12px; margin-top: 10px; }
+  #rusteam-panel .rs-err { color: #ff6b6b; margin: 0 0 12px; }
+  #rusteam-panel label.rs-radio { display: flex; align-items: center; gap: 10px; padding: 7px 0; cursor: pointer; }
+  #rusteam-tab { cursor: pointer; }
+  #rusteam-tab.rs-open, #rusteam-tab.rs-open * { color: #1a9fff !important; }
+  #rusteam-tab.rs-open { box-shadow: inset 0 -3px 0 #1a9fff; }
+  [data-rs-dim] { color: rgb(220, 222, 223) !important; }
+  [data-rs-dim]::after { display: none !important; }
+  `;
+
+  const h = (tag, props, ...kids) => {
+    const el = document.createElement(tag);
+    if (props) {
+      for (const [k, v] of Object.entries(props)) {
+        if (k === 'class') el.className = v;
+        else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+        else if (k === 'checked' || k === 'disabled') el[k] = !!v;
+        else el.setAttribute(k, v);
+      }
+    }
+    for (const kid of kids.flat()) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  };
+
+  const call = (cmd, args) => new Promise((resolve, reject) => {
+    if (typeof window.rusteamBridge !== 'function') { reject(new Error(t('bridge_missing'))); return; }
+    const id = ++ui.seq;
+    ui.pending.set(id, { resolve, reject });
+    setTimeout(() => {
+      if (ui.pending.has(id)) { ui.pending.delete(id); reject(new Error(t('timeout'))); }
+    }, 30000);
+    window.rusteamBridge(JSON.stringify({ id, cmd, args: args === undefined ? null : args }));
+  });
+  ui.onReply = (id, ok, data) => {
+    const p = ui.pending.get(id);
+    if (!p) return;
+    ui.pending.delete(id);
+    if (ok) p.resolve(data); else p.reject(new Error(String(data)));
+  };
+
+  const sleepText = (s) => {
+    if (!s || s.state === 'off') return t('sleep_off');
+    if (s.state === 'idle') return t('sleep_idle');
+    if (s.state === 'active') return t('sleep_active', { app: s.app_id });
+    if (s.state === 'trimmed_hidden') return t('sleep_hidden');
+    if (s.state === 'skipped_anticheat') return t('sleep_ac', { kinds: (s.kinds || []).join(', '), app: s.app_id });
+    if (s.state === 'skipped_unknown') return t('sleep_unknown', { app: s.app_id, reason: s.reason });
+    return String(s.state);
+  };
+  const sleepClass = (s) => (s && (s.state === 'skipped_anticheat' || s.state === 'skipped_unknown') ? 'rs-warn' : s && s.state === 'active' ? 'rs-ok' : '');
+  const fmtMB = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : Math.round(mb) + ' MB');
+
+  /* ---- Tab: find Steam's top navigation row and add a tab ---- */
+  /* A navigation item is a chain of single-child wrappers around the leaf that holds the text. */
+  const itemOf = (leaf) => {
+    let node = leaf;
+    for (let i = 0; i < 3; i++) {
+      const parent = node.parentElement;
+      if (parent && parent.children.length === 1) node = parent; else break;
+    }
+    return node;
+  };
+
+  const findNav = () => {
+    const groups = new Map();
+    for (const el of document.querySelectorAll('div, a, span')) {
+      if (el.children.length !== 0) continue;
+      const text = el.textContent.trim();
+      if (text.length < 2 || text.length > 24) continue;
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.top > 90 || r.height < 14) continue;
+      if (getComputedStyle(el).textTransform !== 'uppercase') continue;
+      const item = itemOf(el);
+      if (item.id === 'rusteam-tab' || (panel && panel.contains(item))) continue;
+      const container = item.parentElement;
+      if (!container) continue;
+      if (!groups.has(container)) groups.set(container, []);
+      if (!groups.get(container).includes(item)) groups.get(container).push(item);
+    }
+    let best = null;
+    for (const [parent, items] of groups) {
+      if (items.length >= 3 && (!best || items.length > best.items.length)) best = { parent, items };
+    }
+    return best;
+  };
+
+  const ensureTab = () => {
+    if (tab && tab.isConnected) return;
+    const found = findNav();
+    if (!found) return;
+    nav = found.parent;
+    const last = found.items[found.items.length - 1];
+    tab = last.cloneNode(true);
+    tab.id = 'rusteam-tab';
+    tab.querySelectorAll('[href]').forEach((a) => a.removeAttribute('href'));
+    tab.removeAttribute('href');
+    let leaf = tab;
+    while (leaf.firstElementChild) leaf = leaf.firstElementChild;
+    leaf.textContent = 'RUSTEAM';
+    tab.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); toggle(); }, true);
+    last.after(tab);
+  };
+
+  /* ---- Panel ---- */
+  const section = (title, ...body) => h('div', { class: 'rs-card' }, h('h2', null, title), ...body);
+  const row = (label, value, desc) => h('div', { class: 'rs-row' },
+    h('div', null, h('div', { class: 'rs-label' }, label), desc ? h('div', { class: 'rs-desc' }, desc) : null),
+    h('div', { class: 'rs-val' }, value));
+
+  const quitRow = () => {
+    const btn = h('button', { class: 'rs-btn' }, t('svc_quit'));
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = t('svc_quitting');
+      try { await call('quit'); } catch (e) { showError(e); btn.disabled = false; btn.textContent = t('svc_quit'); }
+    });
+    return h('div', { class: 'rs-row' },
+      h('div', null, h('div', { class: 'rs-label' }, t('svc_title')), h('div', { class: 'rs-desc' }, t('svc_desc'))),
+      btn);
+  };
+
+  const toggleRow = (label, desc, key, value) =>
+    switchRow(label, desc, value, (checked) => call('set_setting', { key, value: checked }));
+
+  const switchRow = (label, desc, value, apply) => {
+    const input = h('input', { type: 'checkbox', checked: value });
+    input.addEventListener('change', async () => {
+      input.disabled = true;
+      try { await apply(input.checked); }
+      catch (e) { input.checked = !input.checked; showError(e); }
+      input.disabled = false;
+    });
+    return h('div', { class: 'rs-row' },
+      h('div', null, h('div', { class: 'rs-label' }, label), h('div', { class: 'rs-desc' }, desc)),
+      h('label', { class: 'rs-switch' }, input, h('span')));
+  };
+
+  let errorBox = null;
+  const showError = (e) => {
+    if (!errorBox) return;
+    errorBox.textContent = e && e.message ? e.message : String(e);
+    setTimeout(() => { if (errorBox) errorBox.textContent = ''; }, 6000);
+  };
+
+  let memBox = null;
+  const renderMemory = (m) => {
+    if (!memBox) return;
+    memBox.querySelector('.rs-big').textContent = fmtMB(m.private_mb);
+    memBox.querySelector('.rs-memsub').textContent = t('mem_sub', { ws: fmtMB(m.working_set_mb), n: m.processes });
+  };
+  const refreshMemory = async () => {
+    try { renderMemory(await call('memory')); } catch (e) { /* the panel may have been closed */ }
+  };
+
+  let banner = null;
+  let finishTimer = null;
+  const hideBanner = () => { if (banner) { banner.remove(); banner = null; } };
+  const showBanner = (secs, action) => {
+    if (!banner) {
+      banner = h('div', { id: 'rusteam-banner', style: 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:2147483600;background:#1b2838;color:#fff;border:1px solid #ffc82c;border-radius:4px;padding:12px 18px;box-shadow:0 4px 20px rgba(0,0,0,.7);font-size:14px' });
+      (document.body || document.documentElement).append(banner);
+    }
+    const cancel = h('button', { style: 'margin-left:14px;background:#1a9fff;color:#fff;border:0;border-radius:2px;padding:5px 12px;cursor:pointer' }, t('btn_cancel'));
+    cancel.addEventListener('click', async () => { try { await call('finish_cancel'); } catch (e) { /* ignore */ } hideBanner(); });
+    banner.replaceChildren(t(action === 'sleep' ? 'banner_sleep' : 'banner_shutdown', { s: secs }), cancel);
+  };
+  const pollFinish = async () => {
+    try {
+      const f = await call('finish_status');
+      if (f.countdown_secs !== null && f.countdown_secs !== undefined) showBanner(f.countdown_secs, f.armed);
+      else hideBanner();
+      if (!f.armed && f.countdown_secs === null && finishTimer) { clearInterval(finishTimer); finishTimer = null; }
+      else if (!finishTimer && (f.armed || f.countdown_secs !== null)) finishTimer = setInterval(pollFinish, 3000);
+    } catch (e) { /* the service may have exited */ }
+  };
+
+  /* ---- Language ---- */
+  let langLoaded = false;
+  const ensureLang = async () => {
+    if (langLoaded) return;
+    try {
+      const s = await call('settings');
+      setLangLocal(s.language);
+      langLoaded = true;
+    } catch (e) { /* the bridge may not be ready yet; callers retry */ }
+  };
+
+  const languageCard = () => {
+    const select = h('select', { class: 'rs-select' });
+    for (const [code, name] of LANGUAGES) select.append(h('option', { value: code }, name));
+    select.append(h('option', { value: '', disabled: true }, t('lang_other')));
+    select.value = lang;
+    select.addEventListener('change', async () => {
+      const code = select.value;
+      if (!code) { select.value = lang; return; }
+      select.disabled = true;
+      try { await call('set_language', { code }); setLangLocal(code); await refreshLanguage(); }
+      catch (e) { select.value = lang; showError(e); }
+      select.disabled = false;
+    });
+    const card = section(t('card_language'), row(t('lang_label'), select, t('lang_desc')));
+    card.classList.add('wide');
+    return card;
+  };
+
+  const build = async () => {
+    await ensureLang();
+    const [status, settings, themes, memory] = await Promise.all([
+      call('status'), call('settings'), call('themes'), call('memory')]);
+    setLangLocal(settings.language);
+    errorBox = h('div', { class: 'rs-err' });
+
+    const compatClass = status.compat.state === 'ok' ? 'rs-ok' : status.compat.state === 'warn' ? 'rs-warn' : 'rs-bad';
+    const compatText = status.compat.state === 'ok' ? t('compat_ok') : status.compat.state === 'warn' ? t('compat_warn') : t('compat_blocked');
+    const statusCard = section(t('card_status'),
+      row(t('st_version'), status.rusteam_version),
+      row(t('st_steam'), status.steam_build === null ? t('unreadable') : String(status.steam_build)),
+      row(t('st_compat'), h('span', { class: compatClass }, compatText)),
+      row(t('st_port'), h('span', { class: status.port_open ? 'rs-warn' : 'rs-ok' }, status.port_open ? t('port_open', { port: 8080 }) : t('port_closed')),
+        t('port_note')),
+      status.autostart && status.autostart.supported
+        ? switchRow(t('st_autostart'), t('st_autostart_desc'), status.autostart.enabled,
+            (value) => call('set_autostart', { value }))
+        : null,
+      row(t('st_memmode'), h('span', { class: sleepClass(status.sleep) }, sleepText(status.sleep)), t('st_memmode_desc')),
+      quitRow());
+
+    const perfCard = section(t('card_perf'),
+      toggleRow(t('potato'), t('potato_desc'), 'potato_mode', settings.potato_mode),
+      toggleRow(t('anim'), t('anim_desc'), 'disable_animations', settings.disable_animations),
+      toggleRow(t('video'), t('video_desc'), 'block_background_video', settings.block_background_video),
+      toggleRow(t('sleep'), t('sleep_desc'), 'sleep_mode', settings.sleep_mode),
+      toggleRow(t('trim'), t('trim_desc'), 'trim_when_hidden', settings.trim_when_hidden));
+
+    const cleanBtn = h('button', { class: 'rs-btn' }, t('mem_clean'));
+    const cleanResult = h('div', { class: 'rs-note' }, t('mem_note'));
+    cleanBtn.addEventListener('click', async () => {
+      cleanBtn.disabled = true; cleanBtn.textContent = t('mem_cleaning');
+      try {
+        const r = await call('clean_memory');
+        cleanResult.textContent = t('mem_result', {
+          before: fmtMB(r.before_mb), after: fmtMB(r.after_mb),
+          delta: (r.after_mb <= r.before_mb ? '-' : '+') + fmtMB(Math.abs(r.before_mb - r.after_mb)),
+        });
+        refreshMemory();
+      } catch (e) { showError(e); }
+      cleanBtn.disabled = false; cleanBtn.textContent = t('mem_clean');
+    });
+    memBox = section(t('card_memory'),
+      h('div', { class: 'rs-big' }, '...'), h('div', { class: 'rs-desc rs-memsub' }, ''),
+      h('div', { style: 'margin-top:12px' }, cleanBtn), cleanResult);
+    renderMemory(memory);
+
+    const dl = await call('downloads_status');
+    const finishText = h('div', { class: 'rs-desc' });
+    const renderFinish = (f) => {
+      if (f.countdown_secs !== null && f.countdown_secs !== undefined) finishText.textContent = t('fin_countdown', { s: f.countdown_secs });
+      else if (f.armed) finishText.textContent = t(f.armed === 'sleep' ? 'fin_armed_sleep' : 'fin_armed_shutdown');
+      else finishText.textContent = t('fin_off');
+    };
+    renderFinish(dl.finish);
+    const finishBtn = (label, action) => {
+      const b = h('button', { class: 'rs-btn' }, label);
+      b.addEventListener('click', async () => {
+        try { await call('finish_arm', { action }); renderFinish((await call('downloads_status')).finish); pollFinish(); }
+        catch (e) { showError(e); }
+      });
+      return b;
+    };
+    const cancelBtn = h('button', { class: 'rs-btn' }, t('btn_cancel'));
+    cancelBtn.addEventListener('click', async () => {
+      try { await call('finish_cancel'); renderFinish({}); hideBanner(); } catch (e) { showError(e); }
+    });
+    const minutes = h('input', { type: 'number', min: '1', max: '240', value: String(dl.idle_minutes), style: 'width:64px' });
+    minutes.addEventListener('change', async () => {
+      try { await call('set_idle_minutes', { value: Number(minutes.value) }); }
+      catch (e) { showError(e); minutes.value = String(dl.idle_minutes); }
+    });
+    const downloadCard = section(t('card_downloads'),
+      toggleRow(t('dl_idle'), t('dl_idle_desc'), 'idle_only', settings.idle_only),
+      row(t('dl_idle_min'), minutes),
+      h('div', { class: 'rs-row' },
+        h('div', null, h('div', { class: 'rs-label' }, t('dl_finish')), finishText),
+        h('div', null, finishBtn(t('btn_sleep'), 'sleep'), finishBtn(t('btn_shutdown'), 'shutdown'), cancelBtn)),
+      h('div', { class: 'rs-note' }, t('dl_note')));
+
+    const seriesOut = h('div');
+    const seriesMsg = h('div', { class: 'rs-note' }, t('sr_note'));
+    const findBtn = h('button', { class: 'rs-btn' }, t('sr_find'));
+    const removeSeriesBtn = h('button', { class: 'rs-btn' }, t('sr_remove'));
+    findBtn.addEventListener('click', async () => {
+      findBtn.disabled = true; seriesMsg.textContent = t('sr_scanning');
+      try {
+        const r = await call('series_preview');
+        if (!r.groups.length) { seriesOut.replaceChildren(); seriesMsg.textContent = t('sr_none', { games: r.games }); findBtn.disabled = false; return; }
+        const boxes = r.groups.map((g) => {
+          const cb = h('input', { type: 'checkbox', checked: true, value: g.name });
+          return [cb, h('label', { class: 'rs-radio' }, cb, t('sr_group', { name: g.name, n: g.apps.length, titles: g.titles.join(', ') }))];
+        });
+        const applyBtn = h('button', { class: 'rs-btn' }, t('sr_apply'));
+        applyBtn.addEventListener('click', async () => {
+          applyBtn.disabled = true;
+          try {
+            const names = boxes.filter(([cb]) => cb.checked).map(([cb]) => cb.value);
+            const res = await call('series_apply', { names });
+            seriesMsg.textContent = t('sr_applied', { n: res.collections });
+          } catch (e) { showError(e); }
+          applyBtn.disabled = false;
+        });
+        seriesOut.replaceChildren(...boxes.map(([, el]) => el), h('div', { style: 'margin-top:8px' }, applyBtn));
+        seriesMsg.textContent = t('sr_found', { games: r.games, n: r.groups.length });
+      } catch (e) { showError(e); seriesMsg.textContent = ''; }
+      findBtn.disabled = false;
+    });
+    removeSeriesBtn.addEventListener('click', async () => {
+      removeSeriesBtn.disabled = true;
+      try { const res = await call('series_remove'); seriesMsg.textContent = t('sr_removed', { n: res.removed }); seriesOut.replaceChildren(); }
+      catch (e) { showError(e); }
+      removeSeriesBtn.disabled = false;
+    });
+    const seriesCard = section(t('card_series'), h('div', null, findBtn, removeSeriesBtn), seriesOut, seriesMsg);
+
+    const restartBtn = h('button', { class: 'rs-btn' }, t('lc_restart'));
+    const restartNote = h('div', { class: 'rs-note' }, t('lc_note'));
+    restartBtn.addEventListener('click', async () => {
+      restartBtn.disabled = true;
+      try { await call('restart_steam'); restartNote.textContent = t('lc_restarting'); }
+      catch (e) { showError(e); restartBtn.disabled = false; }
+    });
+    const launchCard = section(t('card_launch'),
+      toggleRow(t('lc_gpu'), t('lc_gpu_desc'), 'disable_gpu_compositing', settings.disable_gpu_compositing),
+      h('div', { style: 'margin-top:12px' }, restartBtn), restartNote);
+
+    const themeRows = [h('label', { class: 'rs-radio' },
+      h('input', { type: 'radio', name: 'rs-theme', value: '', checked: themes.active === null }), t('th_none'))];
+    for (const th of themes.items) {
+      themeRows.push(h('label', { class: 'rs-radio' },
+        h('input', { type: 'radio', name: 'rs-theme', value: th.id, checked: themes.active === th.id, disabled: !!th.error }),
+        th.name || th.id, th.error ? h('span', { class: 'rs-bad' }, ' ' + t('th_error', { error: th.error })) : null));
+    }
+    const themeCard = section(t('card_themes'), ...themeRows,
+      h('div', { class: 'rs-note' }, t('th_dir', { dir: themes.dir })));
+    themeCard.addEventListener('change', async (e) => {
+      if (!(e.target instanceof HTMLInputElement) || e.target.name !== 'rs-theme') return;
+      try { await call('set_theme', { name: e.target.value === '' ? null : e.target.value }); }
+      catch (err) { showError(err); }
+    });
+
+    return h('div', { class: 'rs-wrap' },
+      h('h1', null, t('title')), h('div', { class: 'rs-sub' }, t('subtitle')),
+      errorBox,
+      h('div', { class: 'rs-grid' }, languageCard(), statusCard, perfCard, memBox, downloadCard, seriesCard, launchCard, themeCard));
+  };
+
+  const positionPanel = () => {
+    if (!panel || !nav) return;
+    const r = nav.getBoundingClientRect();
+    panel.style.top = Math.max(r.bottom, 0) + 'px';
+  };
+
+  const renderPanel = async () => {
+    try {
+      const content = await build();
+      if (!open || !panel) return;
+      panel.replaceChildren(content);
+    } catch (e) {
+      if (panel) panel.replaceChildren(h('div', { class: 'rs-wrap' }, h('div', { class: 'rs-err' }, t('load_failed', { error: e.message }))));
+    }
+  };
+
+  const openPanel = async () => {
+    if (open) return;
+    open = true;
+    dimActive(true);
+    if (tab) tab.classList.add('rs-open');
+    panel = h('div', { id: 'rusteam-panel' }, h('div', { class: 'rs-wrap' }, h('div', { class: 'rs-sub' }, t('loading'))));
+    document.body.append(panel);
+    positionPanel();
+    await renderPanel();
+    if (open) pollTimer = setInterval(refreshMemory, 3000);
+  };
+
+  const closePanel = () => {
+    if (!open) return;
+    open = false;
+    dimActive(false);
+    if (tab) tab.classList.remove('rs-open');
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+    if (panel) { panel.remove(); panel = null; }
+    memBox = null; errorBox = null;
+  };
+
+  /* While the panel is open, dim Steam's own active-tab highlight so only one tab looks selected. */
+  const dimActive = (on) => {
+    if (!nav) return;
+    for (const el of nav.querySelectorAll(on ? 'div, a, span' : '[data-rs-dim]')) {
+      if (on) {
+        if (el.children.length !== 0 || (tab && tab.contains(el))) continue;
+        if (getComputedStyle(el, '::after').content !== 'none') el.setAttribute('data-rs-dim', '');
+      } else {
+        el.removeAttribute('data-rs-dim');
+      }
+    }
+  };
+  const toggle = () => (open ? closePanel() : openPanel());
+
+  /*__GAME_TOOLS__*/
+
+  /* Re-renders every visible piece of interface after the language changed. */
+  const refreshLanguage = async () => {
+    if (open && panel) await renderPanel();
+    refreshGameToolsLanguage();
+  };
+
+  /* ---- Setup ---- */
+  let style = null;
+  let observer = null;
+  let booted = false;
+  const onKey = (e) => { if (e.key === 'Escape') closePanel(); };
+  const onNavClick = (e) => { if (open && tab && !tab.contains(e.target) && nav && nav.contains(e.target)) closePanel(); };
+
+  const schedule = () => {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => { rafPending = false; ensureTab(); positionPanel(); });
+  };
+
+  const loadLanguageWithRetry = (attempt) => {
+    ensureLang().then(() => {
+      if (langLoaded) refreshGameToolsLanguage();
+      else if (attempt < 8) setTimeout(() => loadLanguageWithRetry(attempt + 1), 1500);
+    });
+  };
+
+  const boot = () => {
+    if (booted) return;
+    booted = true;
+    style = h('style', { id: 'rusteam-ui-style' });
+    style.textContent = CSS + GAME_CSS;
+    (document.head || document.documentElement).append(style);
+    observer = new MutationObserver(schedule);
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    window.addEventListener('resize', positionPanel);
+    window.addEventListener('keydown', onKey, true);
+    document.addEventListener('click', onNavClick, true);
+    startGameTools();
+    loadLanguageWithRetry(0);
+    pollFinish();
+    schedule();
+  };
+
+  /* If the document root does not exist yet (new-document script), wait for it. */
+  let bootObserver = null;
+  if (document.documentElement) {
+    boot();
+  } else {
+    bootObserver = new MutationObserver(() => {
+      if (document.documentElement) { bootObserver.disconnect(); bootObserver = null; boot(); }
+    });
+    bootObserver.observe(document, { childList: true });
+  }
+
+  ui.destroy = () => {
+    closePanel();
+    stopGameTools();
+    if (finishTimer) { clearInterval(finishTimer); finishTimer = null; }
+    hideBanner();
+    if (bootObserver) { bootObserver.disconnect(); bootObserver = null; }
+    if (observer) observer.disconnect();
+    window.removeEventListener('resize', positionPanel);
+    window.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('click', onNavClick, true);
+    if (tab) tab.remove();
+    if (style) style.remove();
+    removeStale();
+    cleanups.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
+    delete window.__rusteamUi;
+  };
+})()

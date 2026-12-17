@@ -1,0 +1,13 @@
+name = "Red Black"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "Deep red accent on a near-black background."
+
+[palette.surface]
+hue = 0
+sat = 0.1
+light_scale = 0.6
+
+[palette.accent]
+hue = 355
+sat = 0.85

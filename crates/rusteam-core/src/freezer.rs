@@ -1,0 +1,174 @@
+//! Update freezer: prevents Steam from automatically updating a modded game.
+//!
+//! Three layers, all reversible:
+//! 1. Steam's own setting: the game is switched to "only update when I launch it"
+//!    (`SteamClient.Apps.SetAppAutoUpdateBehavior`).
+//! 2. The `appmanifest_<AppID>.acf` file is made read-only (Steam cannot modify the file, so it
+//!    cannot write the update record). If Steam recreates the file, RuSteam puts the attribute back.
+//! 3. If an update for a frozen game enters the download queue, RuSteam pauses it.
+//!
+//! The file contents are never modified; only the "read-only" attribute is toggled.
+//! Freezing is refused for games with anti-cheat (a version mismatch breaks online play).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::anticheat;
+use crate::steam::SteamInstall;
+
+/// The game's `appmanifest_<id>.acf` file (in whichever library folder it lives).
+pub fn manifest_path(steam: &SteamInstall, app_id: u32) -> Option<PathBuf> {
+    anticheat::library_roots(steam)
+        .into_iter()
+        .map(|root| {
+            root.join("steamapps")
+                .join(format!("appmanifest_{app_id}.acf"))
+        })
+        .find(|p| p.is_file())
+}
+
+/// The `AutoUpdateBehavior` value in the manifest (Steam's own setting).
+pub fn auto_update_behavior(path: &Path) -> Option<u8> {
+    let text = fs::read_to_string(path).ok()?;
+    anticheat::vdf_values(&text, "AutoUpdateBehavior")
+        .first()?
+        .parse()
+        .ok()
+}
+
+pub fn is_readonly(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.permissions().readonly())
+}
+
+/// Sets the read-only attribute; does not touch the file contents.
+pub fn set_readonly(path: &Path, readonly: bool) -> std::io::Result<()> {
+    let mut perms = fs::metadata(path)?.permissions();
+    if perms.readonly() == readonly {
+        return Ok(());
+    }
+    perms.set_readonly(readonly);
+    fs::set_permissions(path, perms)
+}
+
+/// Re-applies the read-only attribute to frozen games. Returns the number re-applied.
+pub fn enforce(steam: &SteamInstall, apps: &[u32]) -> usize {
+    apps.iter()
+        .filter_map(|id| manifest_path(steam, *id))
+        .filter(|path| !is_readonly(path))
+        .filter(|path| set_readonly(path, true).is_ok())
+        .count()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refusal {
+    NotInstalled,
+    AntiCheat(Vec<String>),
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotInstalled => f.write_str("game is not installed (appmanifest not found)"),
+            Self::AntiCheat(kinds) => write!(
+                f,
+                "anti-cheat detected ({}); not frozen, because a version mismatch would break online play",
+                kinds.join(", ")
+            ),
+        }
+    }
+}
+
+/// Safety check before freezing. On success, returns the `appmanifest` path.
+pub fn check_freezable(steam: &SteamInstall, app_id: u32) -> Result<PathBuf, Refusal> {
+    let path = manifest_path(steam, app_id).ok_or(Refusal::NotInstalled)?;
+    let status = anticheat::check_local(steam, app_id);
+    if !status.allows_intervention() {
+        return Err(Refusal::AntiCheat(
+            status.kinds().iter().map(ToString::to_string).collect(),
+        ));
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::steam::testing::fake_steam;
+
+    fn install(steam: &SteamInstall, app_id: u32, dir_name: &str) -> PathBuf {
+        let steamapps = steam.root().join("steamapps");
+        fs::create_dir_all(steamapps.join("common").join(dir_name)).unwrap();
+        let manifest = steamapps.join(format!("appmanifest_{app_id}.acf"));
+        fs::write(
+            &manifest,
+            format!("\"AppState\"\n{{\n\t\"appid\"\t\t\"{app_id}\"\n\t\"installdir\"\t\t\"{dir_name}\"\n}}\n"),
+        )
+        .unwrap();
+        manifest
+    }
+
+    #[test]
+    fn readonly_toggles_without_touching_content() {
+        let (_tmp, steam, _) = fake_steam();
+        let manifest = install(&steam, 10, "Game");
+        let before = fs::read(&manifest).unwrap();
+        set_readonly(&manifest, true).unwrap();
+        assert!(is_readonly(&manifest));
+        assert!(fs::write(&manifest, b"x").is_err());
+        set_readonly(&manifest, true).unwrap();
+        set_readonly(&manifest, false).unwrap();
+        assert!(!is_readonly(&manifest));
+        assert_eq!(fs::read(&manifest).unwrap(), before);
+    }
+
+    #[test]
+    fn reads_the_auto_update_behavior() {
+        let (_tmp, steam, _) = fake_steam();
+        let manifest = install(&steam, 11, "Game");
+        assert_eq!(auto_update_behavior(&manifest), None);
+        let text = fs::read_to_string(&manifest)
+            .unwrap()
+            .replace("}\n", "\t\"AutoUpdateBehavior\"\t\t\"1\"\n}\n");
+        fs::write(&manifest, text).unwrap();
+        assert_eq!(auto_update_behavior(&manifest), Some(1));
+    }
+
+    #[test]
+    fn enforce_restores_the_attribute_when_steam_recreated_the_file() {
+        let (_tmp, steam, _) = fake_steam();
+        let manifest = install(&steam, 10, "Game");
+        assert_eq!(enforce(&steam, &[10, 999]), 1);
+        assert!(is_readonly(&manifest));
+        assert_eq!(enforce(&steam, &[10]), 0);
+        set_readonly(&manifest, false).unwrap();
+        assert_eq!(enforce(&steam, &[10]), 1);
+        set_readonly(&manifest, false).unwrap();
+    }
+
+    #[test]
+    fn refuses_uninstalled_and_anticheat_games() {
+        let (_tmp, steam, _) = fake_steam();
+        assert_eq!(check_freezable(&steam, 1), Err(Refusal::NotInstalled));
+
+        install(&steam, 20, "Plain");
+        assert!(check_freezable(&steam, 20).is_ok());
+
+        install(&steam, 30, "EacGame");
+        let game = steam
+            .root()
+            .join("steamapps")
+            .join("common")
+            .join("EacGame");
+        fs::create_dir_all(game.join("EasyAntiCheat")).unwrap();
+        fs::write(
+            game.join("EasyAntiCheat")
+                .join("EasyAntiCheat_EOS_Setup.exe"),
+            b"x",
+        )
+        .unwrap();
+        assert!(matches!(
+            check_freezable(&steam, 30),
+            Err(Refusal::AntiCheat(_))
+        ));
+    }
+}

@@ -1,0 +1,13 @@
+name = "Sunset"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "Warm dark-brown background with an orange accent."
+
+[palette.surface]
+hue = 22
+sat = 0.3
+light_scale = 0.78
+
+[palette.accent]
+hue = 28
+sat = 0.95

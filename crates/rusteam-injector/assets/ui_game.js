@@ -1,0 +1,269 @@
+  /* Game page tools: technical info (PCGamingWiki), saves, updates and artwork (SteamGridDB).
+     This file is inserted into ui.js, inside its closure, at its GAME_TOOLS marker; it uses the
+     helpers h, call, fmtMB, t, open and the dictionary from i18n.js.
+     Note: no line comments (double slash) are used; the script must be embeddable on a single line. */
+  const GAME_CSS = `
+  #rusteam-gamebtn { position: fixed; right: 18px; bottom: 54px; z-index: 2147482000; display: none;
+    background: linear-gradient(90deg, #06bfff, #2d73ff); color: #fff; border: 0; border-radius: 2px; padding: 8px 14px;
+    font-size: 13px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.5); font-family: inherit; }
+  #rusteam-modal { position: fixed; inset: 0; z-index: 2147483500; background: rgba(0,0,0,.66); display: flex;
+    align-items: center; justify-content: center; font-family: "Motiva Sans", Arial, sans-serif; font-size: 14px; color: #c7d5e0; }
+  #rusteam-modal * { box-sizing: border-box; }
+  #rusteam-modal .rs-box { width: min(900px, 94vw); max-height: 88vh; overflow-y: auto; background: #1b2838; border-radius: 4px;
+    padding: 18px 22px 24px; box-shadow: 0 10px 40px rgba(0,0,0,.7); }
+  #rusteam-modal h1 { font-size: 20px; color: #fff; margin: 0 0 12px; font-weight: 600; display: flex; justify-content: space-between; }
+  #rusteam-modal .rs-x { background: none; border: 0; color: #8f98a0; font-size: 22px; cursor: pointer; line-height: 1; }
+  #rusteam-modal .rs-tabs { display: flex; gap: 6px; margin-bottom: 14px; border-bottom: 1px solid rgba(255,255,255,.1); flex-wrap: wrap; }
+  #rusteam-modal .rs-tab { background: none; border: 0; color: #8f98a0; padding: 8px 14px; cursor: pointer; font-size: 14px; border-bottom: 3px solid transparent; }
+  #rusteam-modal .rs-tab.on { color: #fff; border-bottom-color: #1a9fff; }
+  #rusteam-modal .rs-desc { color: #8f98a0; font-size: 12px; margin: 4px 0; }
+  #rusteam-modal .rs-err { color: #ff6b6b; margin: 8px 0; }
+  #rusteam-modal .rs-ok { color: #8fd18f; } #rusteam-modal .rs-warn { color: #ffc82c; }
+  #rusteam-modal button.rs-btn { background: linear-gradient(90deg, #06bfff, #2d73ff); color: #fff; border: 0; border-radius: 2px;
+    padding: 7px 14px; font-size: 13px; cursor: pointer; margin: 2px 6px 2px 0; font-family: inherit; }
+  #rusteam-modal button.rs-btn.sec { background: #3d4450; }
+  #rusteam-modal button.rs-btn:disabled { opacity: .5; cursor: default; }
+  #rusteam-modal input[type=text], #rusteam-modal input[type=password] { width: min(520px, 100%); background: #0e141b; color: #dcdedf;
+    border: 1px solid #3d4450; padding: 7px 9px; border-radius: 2px; font-family: inherit; font-size: 13px; }
+  #rusteam-modal .rs-badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+  #rusteam-modal .rs-badge { background: #16202d; border-radius: 3px; padding: 6px 10px; min-width: 130px; }
+  #rusteam-modal .rs-badge b { display: block; font-weight: 600; margin-top: 2px; }
+  #rusteam-modal .rs-yes b { color: #8fd18f; } #rusteam-modal .rs-no b { color: #ff6b6b; }
+  #rusteam-modal .rs-mid b { color: #ffc82c; } #rusteam-modal .rs-na b { color: #8f98a0; }
+  #rusteam-modal .rs-list { margin: 8px 0; padding: 0; list-style: none; }
+  #rusteam-modal .rs-list li { padding: 6px 0; border-top: 1px solid rgba(255,255,255,.07); display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+  #rusteam-modal .rs-path { color: #acb2b8; word-break: break-all; font-size: 12px; }
+  #rusteam-modal .rs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; }
+  #rusteam-modal .rs-art { background: #0e141b; border: 2px solid transparent; border-radius: 3px; padding: 4px; cursor: pointer; text-align: center; }
+  #rusteam-modal .rs-art:hover { border-color: #1a9fff; }
+  #rusteam-modal .rs-art img { width: 100%; height: 110px; object-fit: contain; display: block; background: #060a0e; }
+  #rusteam-modal .rs-art span { display: block; font-size: 11px; color: #8f98a0; margin-top: 3px; }
+  #rusteam-modal .rs-row2 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+  `;
+
+  const SUPPORT_KEY = { yes: 's_yes', no: 's_no', hackable: 's_hackable', limited: 's_limited', always_on: 's_always_on', not_applicable: 's_na', unknown: 's_unknown' };
+  const SUPPORT_CLASS = { yes: 'rs-yes', no: 'rs-no', hackable: 'rs-mid', limited: 'rs-mid', always_on: 'rs-na', not_applicable: 'rs-na', unknown: 'rs-na' };
+  const KIND_KEYS = [['portrait', 'k_portrait'], ['landscape', 'k_landscape'], ['hero', 'k_hero'], ['logo', 'k_logo']];
+
+  let gameBtn = null;
+  let gameTimer = null;
+  let gameTickBusy = false;
+  let currentApp = null;
+  let modal = null;
+  let modalApp = null;
+
+  /* The Steam app id of the page that is open right now. The Rust side reads it from Steam's own page
+     URLs (library: /library/app/ID, store: /app/ID), which is exact and independent of timing, artwork,
+     game type or what happens to be on screen. */
+  async function gameTick() {
+    if (modal || gameTickBusy || document.hidden) return;
+    gameTickBusy = true;
+    try {
+      const r = await call('current_app');
+      currentApp = r && r.app_id ? r.app_id : null;
+    } catch (e) {
+      currentApp = null;
+    }
+    gameTickBusy = false;
+    if (gameBtn) gameBtn.style.display = currentApp && !open && !modal ? 'block' : 'none';
+  }
+
+  function startGameTools() {
+    gameBtn = h('button', { id: 'rusteam-gamebtn' }, t('gt_button'));
+    gameBtn.addEventListener('click', () => { if (currentApp) openGameModal(currentApp); });
+    (document.body || document.documentElement).append(gameBtn);
+    gameTimer = setInterval(gameTick, 1000);
+    gameTick();
+  }
+
+  function stopGameTools() {
+    if (gameTimer) { clearInterval(gameTimer); gameTimer = null; }
+    if (gameBtn) { gameBtn.remove(); gameBtn = null; }
+    closeModal();
+    document.querySelectorAll('#rusteam-gamebtn, #rusteam-modal').forEach((e) => e.remove());
+  }
+
+  /* Called after the language changed or was loaded: relabel the button and re-render an open window. */
+  function refreshGameToolsLanguage() {
+    if (gameBtn) gameBtn.textContent = t('gt_button');
+    if (modal && modalApp) openGameModal(modalApp);
+  }
+
+  function closeModal() {
+    if (modal) { modal.remove(); modal = null; modalApp = null; }
+  }
+
+  async function openGameModal(appId) {
+    const previousTab = modal ? modal.getAttribute('data-tab') : null;
+    closeModal();
+    await ensureLang();
+    modalApp = appId;
+    const content = h('div');
+    const tabsBar = h('div', { class: 'rs-tabs' });
+    const box = h('div', { class: 'rs-box' },
+      h('h1', null, t('gt_title', { id: appId }), h('button', { class: 'rs-x', title: t('gt_close'), onclick: closeModal }, '×')),
+      tabsBar, content);
+    modal = h('div', { id: 'rusteam-modal' }, box);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+    document.body.append(modal);
+
+    const tabs = [['info', 'gt_tab_info', renderInfo], ['saves', 'gt_tab_saves', renderSaves], ['upd', 'gt_tab_update', renderUpdate], ['art', 'gt_tab_art', renderArt]];
+    const show = (key) => {
+      modal.setAttribute('data-tab', key);
+      tabsBar.replaceChildren(...tabs.map(([k, label]) =>
+        h('button', { class: 'rs-tab' + (k === key ? ' on' : ''), onclick: () => show(k) }, t(label))));
+      content.replaceChildren(h('div', { class: 'rs-desc' }, t('loading')));
+      const render = tabs.find(([k]) => k === key)[2];
+      render(content, appId).catch((e) => content.replaceChildren(h('div', { class: 'rs-err' }, e.message || String(e))));
+    };
+    show(previousTab || 'info');
+  }
+
+  function setKids(root, ...kids) {
+    root.replaceChildren(...kids.filter((k) => k !== null && k !== undefined && k !== false));
+  }
+
+  function badge(label, support) {
+    const key = support || 'unknown';
+    return h('div', { class: 'rs-badge ' + (SUPPORT_CLASS[key] || 'rs-na') }, label, h('b', null, t(SUPPORT_KEY[key] || 's_unknown')));
+  }
+
+  async function renderInfo(root, appId) {
+    const info = await call('game_info', { app_id: appId });
+    if (!info.found) {
+      setKids(root, h('div', { class: 'rs-desc' }, t('info_none')));
+      return;
+    }
+    const v = info.video || {};
+    setKids(root,
+      h('div', { class: 'rs-desc' }, t('info_source', { page: info.page })),
+      h('div', { class: 'rs-badges' },
+        badge(t('b_wide'), v.widescreen), badge(t('b_ultra'), v.ultrawide), badge(t('b_fov'), v.fov),
+        badge(t('b_60'), v.fps60), badge(t('b_120'), v.fps120), badge(t('b_border'), v.borderless),
+        badge(t('b_vsync'), v.vsync), badge(t('b_hdr'), v.hdr)),
+      h('div', { class: 'rs-desc' }, t('info_fps_hint')),
+      v.fov_notes ? h('div', { class: 'rs-desc' }, t('info_fov', { text: v.fov_notes })) : null,
+      v.fps60_notes ? h('div', { class: 'rs-desc' }, t('info_fps60', { text: v.fps60_notes })) : null,
+      h('button', { class: 'rs-btn sec', onclick: () => call('open_url', { url: info.page_url }).catch(() => {}) }, t('info_open')));
+  }
+
+  async function renderSaves(root, appId) {
+    const info = await call('game_info', { app_id: appId });
+    const msg = h('div', { class: 'rs-desc' });
+    const say = (text, cls) => { msg.className = 'rs-desc ' + (cls || ''); msg.textContent = text; };
+    const act = (label, fn, cls) => h('button', { class: 'rs-btn ' + (cls || ''), onclick: async (e) => {
+      e.target.disabled = true;
+      try { await fn(); } catch (err) { say(err.message || String(err), 'rs-err'); }
+      e.target.disabled = false;
+    } }, label);
+
+    const dirInput = h('input', { type: 'text', placeholder: t('sv_dir_ph'), value: (info.backup && info.backup.dir) || '' });
+    const autoInput = h('input', { type: 'checkbox', checked: !!(info.backup && info.backup.auto) });
+    autoInput.addEventListener('change', async () => {
+      try { await call('set_setting', { key: 'backup_auto', value: autoInput.checked }); say(t('sv_setting_saved'), 'rs-ok'); }
+      catch (e) { autoInput.checked = !autoInput.checked; say(e.message || String(e), 'rs-err'); }
+    });
+
+    const saves = (info.found && info.saves) || [];
+    const items = (info.backup && info.backup.items) || [];
+    const stamp = (secs) => new Date(secs * 1000).toLocaleString();
+    const list = h('ul', { class: 'rs-list' });
+    for (const b of items) {
+      let armed = false;
+      const restoreBtn = h('button', { class: 'rs-btn sec' }, t('sv_restore'));
+      restoreBtn.addEventListener('click', async () => {
+        if (!armed) { armed = true; restoreBtn.textContent = t('sv_confirm'); return; }
+        restoreBtn.disabled = true;
+        try {
+          const r = await call('restore_backup', { app_id: appId, name: b.name });
+          say(t('sv_restored', { n: r.files_written }), 'rs-ok');
+        } catch (e) { say(e.message || String(e), 'rs-err'); }
+        armed = false; restoreBtn.textContent = t('sv_restore'); restoreBtn.disabled = false;
+      });
+      list.append(h('li', null, h('span', null, stamp(b.created) + ' · ' + fmtMB(b.size / 1048576)), restoreBtn));
+    }
+
+    setKids(root,
+      info.found ? h('div', { class: 'rs-desc' }, t('sv_from', { page: info.page })) : h('div', { class: 'rs-warn' }, t('sv_no_data')),
+      saves.length ? h('ul', { class: 'rs-list' }, ...saves.map((s) => h('li', null, h('span', { class: 'rs-path' }, s.path)))) : h('div', { class: 'rs-desc' }, t('sv_none_disk')),
+      h('div', { class: 'rs-row2' },
+        act(t('sv_open'), async () => { await call('open_saves', { app_id: appId }); say(t('sv_opened'), 'rs-ok'); }),
+        act(t('sv_backup_now'), async () => { const r = await call('backup_now', { app_id: appId }); say(t('sv_backed_up', { name: r.name }), 'rs-ok'); await renderSaves(root, appId); }, '')),
+      h('div', { class: 'rs-desc' }, t('sv_dir_desc')),
+      h('div', { class: 'rs-row2' }, dirInput,
+        act(t('sv_save'), async () => { await call('set_backup_dir', { dir: dirInput.value }); say(t('sv_dir_saved'), 'rs-ok'); await renderSaves(root, appId); }, 'sec')),
+      h('label', { class: 'rs-row2' }, autoInput, t('sv_auto')),
+      items.length ? h('div', { class: 'rs-desc' }, t('sv_list')) : null,
+      items.length ? list : null,
+      msg);
+  }
+
+  async function renderUpdate(root, appId) {
+    const info = await call('game_info', { app_id: appId });
+    const msg = h('div', { class: 'rs-desc' });
+    const say = (text, cls) => { msg.className = 'rs-desc ' + (cls || ''); msg.textContent = text; };
+    const box = h('input', { type: 'checkbox', checked: !!info.frozen });
+    box.addEventListener('change', async () => {
+      box.disabled = true;
+      try {
+        const r = await call(box.checked ? 'freeze_app' : 'unfreeze_app', { app_id: appId });
+        say(box.checked ? (r.steam_setting_applied ? t('up_done') : t('up_partial')) : t('up_undone'), 'rs-ok');
+      } catch (e) { box.checked = !box.checked; say(e.message || String(e), 'rs-err'); }
+      box.disabled = false;
+    });
+    setKids(root,
+      h('div', { class: 'rs-desc' }, t('up_desc')),
+      h('label', { class: 'rs-row2' }, box, t('up_check')),
+      h('div', { class: 'rs-warn' }, t('up_warn')),
+      msg);
+  }
+
+  async function renderArt(root, appId, forceKey) {
+    const status = await call('status');
+    const msg = h('div', { class: 'rs-desc' });
+    const say = (text, cls) => { msg.className = 'rs-desc ' + (cls || ''); msg.textContent = text; };
+    if (forceKey || !status.sgdb || !status.sgdb.configured) {
+      const keyInput = h('input', { type: 'password', placeholder: t('ar_key_ph'), autocomplete: 'off' });
+      setKids(root,
+        h('div', { class: 'rs-desc' }, t('ar_key_desc')),
+        h('div', { class: 'rs-row2' },
+          h('button', { class: 'rs-btn sec', onclick: () => call('open_url', { url: 'https://www.steamgriddb.com/profile/preferences/api' }).catch(() => {}) }, t('ar_key_where'))),
+        h('div', { class: 'rs-row2' }, keyInput,
+          h('button', { class: 'rs-btn', onclick: async (e) => {
+            e.target.disabled = true; say(t('ar_key_checking'), '');
+            try { await call('sgdb_set_key', { key: keyInput.value }); await renderArt(root, appId); }
+            catch (err) { say(err.message || String(err), 'rs-err'); }
+            e.target.disabled = false;
+          } }, t('sv_save'))),
+        msg);
+      return;
+    }
+    const grid = h('div', { class: 'rs-grid' });
+    let kind = 'hero';
+    const kindBar = h('div', { class: 'rs-row2' });
+    const load = async () => {
+      kindBar.replaceChildren(...KIND_KEYS.map(([k, label]) =>
+        h('button', { class: 'rs-btn' + (k === kind ? '' : ' sec'), onclick: () => { kind = k; load(); } }, t(label))),
+        h('button', { class: 'rs-btn sec', onclick: async () => {
+          try { await call('art_clear', { app_id: appId, kind }); say(t('ar_reset_done'), 'rs-ok'); } catch (e) { say(e.message || String(e), 'rs-err'); }
+        } }, t('ar_reset')),
+        h('button', { class: 'rs-btn sec', onclick: () => renderArt(root, appId, true) }, t('ar_key_change')));
+      grid.replaceChildren(h('div', { class: 'rs-desc' }, t('ar_searching')));
+      try {
+        const r = await call('sgdb_assets', { app_id: appId, kind });
+        if (!r.assets.length) { grid.replaceChildren(h('div', { class: 'rs-desc' }, t('ar_none'))); return; }
+        grid.replaceChildren(...r.assets.map((a) => {
+          const card = h('div', { class: 'rs-art', title: a.style || '' },
+            h('img', { src: a.thumb, loading: 'lazy' }), h('span', null, a.width + '×' + a.height));
+          card.addEventListener('click', async () => {
+            say(t('ar_applying'), '');
+            try { await call('art_apply', { app_id: appId, kind, url: a.url }); say(t('ar_applied'), 'rs-ok'); }
+            catch (e) { say(e.message || String(e), 'rs-err'); }
+          });
+          return card;
+        }));
+      } catch (e) { grid.replaceChildren(h('div', { class: 'rs-err' }, e.message || String(e))); }
+    };
+    setKids(root, h('div', { class: 'rs-desc' }, t('ar_pick')), kindBar, msg, grid);
+    await load();
+  }

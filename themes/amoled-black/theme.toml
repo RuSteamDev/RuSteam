@@ -1,0 +1,10 @@
+name = "AMOLED Black"
+author = "RuSteam contributors"
+version = "1.1.0"
+description = "Near-pure-black background (for OLED screens). The accent color stays Steam blue."
+
+# Palette theme: Steam's colors are remapped in HSL space at runtime (no CSS file needed).
+# surface = dark background/panels, accent = Steam-blue highlight. Fields left empty are unchanged.
+[palette.surface]
+sat = 0.00
+light_scale = 0.30

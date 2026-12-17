@@ -1,0 +1,522 @@
+//! Everything that gets applied to Steam pages, and the scripts generated for it.
+//!
+//! Only the fixed behaviors defined here exist; free-form JS from the config is
+//! never executed. CSS content is embedded as a JSON string.
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::CdpError;
+use crate::style::{apply_function, remove_function};
+
+/// Transform for one color role (surface or accent). Values are in HSL space; fields left unset stay unchanged.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PaletteRole {
+    /// New hue, 0–360.
+    pub hue: Option<f64>,
+    /// New saturation, 0–1 (0 = neutral gray).
+    pub sat: Option<f64>,
+    /// Lightness multiplier (0–3).
+    pub light_scale: Option<f64>,
+    /// Constant added to lightness (−0.5 to 0.5).
+    pub light_offset: Option<f64>,
+    /// For the surface role: colors lighter than this don't count as "surface" (0–1, default 0.42).
+    pub max_light: Option<f64>,
+}
+
+/// Color palette theme: colors in Steam's stylesheets are transformed at runtime according to these roles.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Palette {
+    /// Dark, unsaturated surfaces (backgrounds, panels).
+    pub surface: Option<PaletteRole>,
+    /// Steam-blue accent (buttons, selected items).
+    pub accent: Option<PaletteRole>,
+}
+
+impl PaletteRole {
+    fn validate(&self) -> Result<(), &'static str> {
+        fn within(v: Option<f64>, lo: f64, hi: f64) -> bool {
+            v.is_none_or(|x| x.is_finite() && (lo..=hi).contains(&x))
+        }
+        if !within(self.hue, 0.0, 360.0) {
+            return Err("hue must be between 0 and 360");
+        }
+        if !within(self.sat, 0.0, 1.0) {
+            return Err("sat must be between 0 and 1");
+        }
+        if !within(self.light_scale, 0.0, 3.0) {
+            return Err("light_scale must be between 0 and 3");
+        }
+        if !within(self.light_offset, -0.5, 0.5) {
+            return Err("light_offset must be between -0.5 and 0.5");
+        }
+        if !within(self.max_light, 0.0, 1.0) {
+            return Err("max_light must be between 0 and 1");
+        }
+        Ok(())
+    }
+}
+
+impl Palette {
+    pub fn is_empty(&self) -> bool {
+        self.surface.is_none() && self.accent.is_none()
+    }
+
+    /// Validates numeric ranges (only sane numbers get embedded into the script).
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if let Some(role) = &self.surface {
+            role.validate()?;
+        }
+        if let Some(role) = &self.accent {
+            role.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Content to apply to Steam pages.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Payload {
+    /// CSS to add to the page as a `<style>` element. If empty, no style is added.
+    pub css: String,
+    /// Pauses videos that start without user interaction.
+    pub block_video: bool,
+    /// Mounts the RuSteam UI (tab + panel) in the main Steam window.
+    pub ui: bool,
+    /// Color palette theme (remaps colors at runtime).
+    pub palette: Option<Palette>,
+}
+
+impl Payload {
+    pub fn is_empty(&self) -> bool {
+        self.css.is_empty() && !self.block_video && !self.ui && self.palette.is_none()
+    }
+}
+
+/// Blocks autoplaying videos.
+///
+/// - Removes the `autoplay` attribute from videos that have it and pauses them.
+/// - Pauses the video on every `play` event that starts without user interaction
+///   (`navigator.userActivation.isActive`); it stays out of the way when the user presses play.
+/// - Reversible: `window.__rusteam.videoBlock.stop()` removes the observers.
+///   (Videos that were already paused are not restarted automatically.)
+const VIDEO_BLOCK_START: &str = "(() => { \
+  const W = (window.__rusteam = window.__rusteam || {}); \
+  if (W.videoBlock) return; \
+  const quiet = (v) => { \
+    try { v.autoplay = false; v.removeAttribute('autoplay'); if (!v.paused) v.pause(); } \
+    catch (_) {} \
+  }; \
+  const scan = (root) => { \
+    if (root.querySelectorAll) root.querySelectorAll('video').forEach((v) => { \
+      if (v.autoplay || v.hasAttribute('autoplay')) quiet(v); \
+    }); \
+  }; \
+  const onPlay = (e) => { \
+    const v = e.target; \
+    const active = navigator.userActivation && navigator.userActivation.isActive; \
+    if (v instanceof HTMLVideoElement && !active) quiet(v); \
+  }; \
+  const obs = new MutationObserver((muts) => { \
+    for (const m of muts) { \
+      if (m.type === 'attributes') { if (m.target instanceof HTMLVideoElement) quiet(m.target); continue; } \
+      for (const n of m.addedNodes) { \
+        if (n instanceof HTMLVideoElement) { if (n.autoplay) quiet(n); } \
+        else if (n.nodeType === 1) scan(n); \
+      } \
+    } \
+  }); \
+  obs.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['autoplay'] }); \
+  document.addEventListener('play', onPlay, true); \
+  scan(document); \
+  W.videoBlock = { stop() { \
+    obs.disconnect(); document.removeEventListener('play', onPlay, true); delete W.videoBlock; \
+  } }; \
+})()";
+
+/// In-Steam RuSteam UI (tab + panel). Bridge: `window.rusteamBridge` (CDP binding).
+const UI_MOUNT: &str = include_str!("../assets/ui.js");
+
+/// Game page tools; substituted for the `/*__GAME_TOOLS__*/` marker in `ui.js`.
+const UI_GAME: &str = include_str!("../assets/ui_game.js");
+
+const GAME_TOOLS_MARKER: &str = "/*__GAME_TOOLS__*/";
+
+/// Interface translations (6 languages); inserted at the `/*__I18N__*/` marker of `ui.js`.
+const UI_I18N: &str = include_str!("../assets/i18n.js");
+
+const I18N_MARKER: &str = "/*__I18N__*/";
+
+const UI_DESTROY: &str = "(() => { \
+  const u = window.__rusteamUi; \
+  if (u && u.destroy) u.destroy(); \
+})()";
+
+/// Palette engine (see `assets/palette.js`).
+const PALETTE_ENGINE: &str = include_str!("../assets/palette.js");
+
+const PALETTE_REVERT: &str = "(() => { \
+  const p = window.__rusteamPalette; \
+  if (p && p.revert) p.revert(); \
+})()";
+
+/// JS fragment that applies (or removes) the palette theme.
+fn palette_part(payload: &Payload) -> Result<String, CdpError> {
+    let Some(palette) = payload.palette.as_ref().filter(|p| !p.is_empty()) else {
+        return Ok(PALETTE_REVERT.to_string());
+    };
+    // A JSON object containing only validated numbers; it cannot escape into code.
+    let json = serde_json::to_string(palette)?;
+    Ok(format!(
+        "{PALETTE_ENGINE}; window.__rusteamPalette.apply({json})"
+    ))
+}
+
+const VIDEO_BLOCK_STOP: &str = "(() => { \
+  const W = window.__rusteam; \
+  if (W && W.videoBlock) W.videoBlock.stop(); \
+})()";
+
+/// Immediate application: an expression run right away in the open page.
+pub fn apply_source(payload: &Payload, main_window: bool) -> Result<String, CdpError> {
+    let style = if payload.css.is_empty() {
+        remove_function()
+    } else {
+        apply_function(&payload.css)?
+    };
+    let video = if payload.block_video {
+        VIDEO_BLOCK_START
+    } else {
+        VIDEO_BLOCK_STOP
+    };
+    let ui = ui_part(payload, main_window);
+    let palette = palette_part(payload)?;
+    Ok(format!(
+        "(() => {{ ({style})(); {video}; {ui}; {palette}; return true; }})()"
+    ))
+}
+
+/// Script registered to run in every new document. If the document root doesn't exist
+/// yet, the style waits until it does.
+pub fn persistent_source(payload: &Payload, main_window: bool) -> Result<String, CdpError> {
+    let style = if payload.css.is_empty() {
+        remove_function()
+    } else {
+        apply_function(&payload.css)?
+    };
+    let video = if payload.block_video {
+        VIDEO_BLOCK_START
+    } else {
+        VIDEO_BLOCK_STOP
+    };
+    let ui = ui_part(payload, main_window);
+    let palette = palette_part(payload)?;
+    Ok(format!(
+        "(() => {{ \
+           const applyStyle = {style}; \
+           if (document.documentElement) {{ applyStyle(); }} \
+           else {{ \
+             new MutationObserver((_, o) => {{ \
+               if (document.documentElement) {{ o.disconnect(); applyStyle(); }} \
+             }}).observe(document, {{ childList: true }}); \
+           }} \
+           {video}; \
+           {ui}; \
+           {palette}; \
+         }})()"
+    ))
+}
+
+/// UI script, with the version marker substituted. If the same version is already mounted,
+/// the script does nothing (so the panel doesn't close when a setting changes).
+fn ui_mount_source() -> &'static str {
+    static SOURCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SOURCE.get_or_init(|| {
+        UI_MOUNT
+            .replace(I18N_MARKER, UI_I18N)
+            .replace(GAME_TOOLS_MARKER, UI_GAME)
+            .replace(
+                "__UI_VERSION__",
+                &format!(
+                    "{}-{}",
+                    env!("CARGO_PKG_VERSION"),
+                    UI_MOUNT.len() + UI_GAME.len() + UI_I18N.len()
+                ),
+            )
+    })
+}
+
+fn ui_part(payload: &Payload, main_window: bool) -> &'static str {
+    if payload.ui && main_window {
+        ui_mount_source()
+    } else {
+        UI_DESTROY
+    }
+}
+
+/// Expression that undoes everything RuSteam added.
+pub fn remove_source() -> String {
+    format!(
+        "(() => {{ ({})(); {VIDEO_BLOCK_STOP}; {UI_DESTROY}; {PALETTE_REVERT}; return true; }})()",
+        remove_function()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::style::{MAX_CSS_BYTES, STYLE_ID};
+
+    fn payload(css: &str, block_video: bool) -> Payload {
+        Payload {
+            css: css.to_string(),
+            block_video,
+            ..Payload::default()
+        }
+    }
+
+    #[test]
+    fn empty_payload_is_detected() {
+        assert!(Payload::default().is_empty());
+        assert!(!payload("a{}", false).is_empty());
+        assert!(!payload("", true).is_empty());
+    }
+
+    #[test]
+    fn video_block_is_included_only_when_requested() {
+        let on = apply_source(&payload("a{}", true), false).unwrap();
+        assert!(on.contains("videoBlock = {"));
+        let off = apply_source(&payload("a{}", false), false).unwrap();
+        assert!(!off.contains("videoBlock = {"));
+        assert!(
+            off.contains("videoBlock.stop()"),
+            "when disabled, the previous blocker is removed"
+        );
+
+        let on = persistent_source(&payload("", true), false).unwrap();
+        assert!(on.contains("videoBlock = {"));
+    }
+
+    #[test]
+    fn empty_css_removes_the_style_instead_of_adding_an_empty_one() {
+        for src in [
+            apply_source(&payload("", true), false).unwrap(),
+            persistent_source(&payload("", true), false).unwrap(),
+        ] {
+            assert!(src.contains(STYLE_ID));
+            assert!(!src.contains("createElement"));
+        }
+    }
+
+    #[test]
+    fn css_is_embedded_as_escaped_json_string() {
+        let evil = "a{} '); alert(1); (' \" \\ \n </style>";
+        let literal = serde_json::to_string(evil).unwrap();
+        for src in [
+            apply_source(&payload(evil, true), false).unwrap(),
+            persistent_source(&payload(evil, true), false).unwrap(),
+        ] {
+            assert!(src.contains(&literal));
+        }
+    }
+
+    #[test]
+    fn oversized_css_is_rejected() {
+        let big = payload(&"a".repeat(MAX_CSS_BYTES + 1), false);
+        assert!(matches!(
+            apply_source(&big, false),
+            Err(CdpError::CssTooLarge { .. })
+        ));
+        assert!(matches!(
+            persistent_source(&big, false),
+            Err(CdpError::CssTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn ui_is_mounted_only_in_the_main_window_and_only_when_enabled() {
+        let on = Payload {
+            ui: true,
+            ..Payload::default()
+        };
+        let main = apply_source(&on, true).unwrap();
+        assert!(
+            main.contains("__rusteamUi = {"),
+            "must be mounted in the main window"
+        );
+        let menu = apply_source(&on, false).unwrap();
+        assert!(
+            !menu.contains("__rusteamUi = {"),
+            "must not be mounted in menus"
+        );
+        assert!(menu.contains("u.destroy()"));
+
+        let off = Payload::default();
+        assert!(!apply_source(&off, true)
+            .unwrap()
+            .contains("__rusteamUi = {"));
+        assert!(!persistent_source(&off, true)
+            .unwrap()
+            .contains("__rusteamUi = {"));
+        assert!(persistent_source(&on, true)
+            .unwrap()
+            .contains("__rusteamUi = {"));
+    }
+
+    #[test]
+    fn ui_script_is_safe_to_embed_inline() {
+        // The script must be embeddable on a single line: end-of-line comments (double slash) are not allowed.
+        for (n, line) in UI_MOUNT.lines().enumerate() {
+            assert!(
+                !line.trim_start().starts_with("//"),
+                "ui.js line {}: line comments are forbidden",
+                n + 1
+            );
+        }
+        for (n, line) in UI_GAME.lines().enumerate() {
+            assert!(
+                !line.trim_start().starts_with("//"),
+                "ui_game.js line {}: line comments are forbidden",
+                n + 1
+            );
+        }
+        assert!(!UI_GAME.contains("innerHTML"));
+        for (n, line) in UI_I18N.lines().enumerate() {
+            assert!(
+                !line.trim_start().starts_with("//"),
+                "i18n.js line {}: line comments are not allowed",
+                n + 1
+            );
+        }
+        assert!(UI_MOUNT.contains(I18N_MARKER));
+        assert!(!ui_mount_source().contains(I18N_MARKER));
+        assert!(UI_MOUNT.contains(GAME_TOOLS_MARKER));
+        assert!(!ui_mount_source().contains(GAME_TOOLS_MARKER));
+        assert!(UI_MOUNT.trim_end().ends_with("})()"));
+        assert!(UI_MOUNT.contains("rusteamBridge"));
+        assert!(UI_MOUNT.contains("__UI_VERSION__"));
+        assert!(!ui_mount_source().contains("__UI_VERSION__"));
+        // Dynamic content must not be inserted via innerHTML.
+        assert!(!UI_MOUNT.contains("innerHTML"));
+    }
+
+    fn sample_palette() -> Palette {
+        Palette {
+            surface: Some(PaletteRole {
+                hue: Some(265.0),
+                sat: Some(0.3),
+                ..PaletteRole::default()
+            }),
+            accent: None,
+        }
+    }
+
+    #[test]
+    fn palette_engine_is_included_only_when_a_palette_is_set() {
+        let with = Payload {
+            palette: Some(sample_palette()),
+            ..Payload::default()
+        };
+        for src in [
+            apply_source(&with, false).unwrap(),
+            persistent_source(&with, true).unwrap(),
+        ] {
+            assert!(
+                src.contains("__rusteamPalette = {"),
+                "engine must be embedded"
+            );
+            assert!(src.contains("__rusteamPalette.apply({\"surface\":{\"hue\":265.0"));
+        }
+        let without = Payload::default();
+        let src = apply_source(&without, false).unwrap();
+        assert!(!src.contains("__rusteamPalette = {"));
+        assert!(
+            src.contains("p.revert()"),
+            "with no palette, the previous palette is reverted"
+        );
+        assert!(remove_source().contains("p.revert()"));
+        assert!(without.is_empty() && !with.is_empty());
+    }
+
+    #[test]
+    fn palette_validation_rejects_out_of_range_values() {
+        let bad = |role: PaletteRole| {
+            Palette {
+                surface: Some(role),
+                accent: None,
+            }
+            .validate()
+        };
+        assert!(bad(PaletteRole::default()).is_ok());
+        for role in [
+            PaletteRole {
+                hue: Some(400.0),
+                ..Default::default()
+            },
+            PaletteRole {
+                hue: Some(-1.0),
+                ..Default::default()
+            },
+            PaletteRole {
+                sat: Some(1.5),
+                ..Default::default()
+            },
+            PaletteRole {
+                light_scale: Some(9.0),
+                ..Default::default()
+            },
+            PaletteRole {
+                light_offset: Some(0.9),
+                ..Default::default()
+            },
+            PaletteRole {
+                max_light: Some(2.0),
+                ..Default::default()
+            },
+            PaletteRole {
+                hue: Some(f64::NAN),
+                ..Default::default()
+            },
+        ] {
+            assert!(bad(role).is_err());
+        }
+    }
+
+    #[test]
+    fn palette_script_is_safe_to_embed_inline() {
+        for (n, line) in PALETTE_ENGINE.lines().enumerate() {
+            assert!(
+                !line.trim_start().starts_with("//"),
+                "palette.js line {}: line comments are forbidden",
+                n + 1
+            );
+        }
+        assert!(PALETTE_ENGINE.trim_end().ends_with("})()"));
+        assert!(!PALETTE_ENGINE.contains("innerHTML"));
+    }
+
+    #[test]
+    fn remove_source_undoes_both_features() {
+        let src = remove_source();
+        assert!(src.contains(STYLE_ID));
+        assert!(src.contains("videoBlock.stop()"));
+    }
+
+    #[test]
+    fn scripts_have_balanced_brackets() {
+        // A rough check to catch syntax errors before seeing them in a real browser.
+        for src in [
+            apply_source(&payload("a{}", true), false).unwrap(),
+            persistent_source(&payload("a{}", true), false).unwrap(),
+            remove_source(),
+        ] {
+            for (open, close) in [('(', ')'), ('{', '}'), ('[', ']')] {
+                let o = src.matches(open).count();
+                let c = src.matches(close).count();
+                // `{}` inside the CSS stays balanced because it's within a string.
+                assert_eq!(o, c, "{open}{close} unbalanced: {src}");
+            }
+        }
+    }
+}
