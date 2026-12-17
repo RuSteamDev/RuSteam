@@ -139,7 +139,9 @@ async fn unfreeze_all(
             let script = format!(
                 "(() => {{ SteamClient.Apps.SetAppAutoUpdateBehavior({app_id}, 0); return true; }})()"
             );
-            let _ = art::eval_in_steam_ui(port, &script).await;
+            if let Err(e) = art::eval_in_steam_ui(port, &script).await {
+                errors.push(format!("{app_id}: could not restore auto-update: {e}"));
+            }
         }
     }
     if errors.is_empty() {

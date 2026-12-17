@@ -175,7 +175,11 @@ impl Planner {
             return;
         }
         if let Some(app) = self.paused_by_us {
-            if !snap.paused {
+            if snap.app_id != app && snap.state != "None" {
+                // The download we paused is gone and Steam now shows another one: never resume
+                // (or snooze) on behalf of a download we did not pause.
+                self.paused_by_us = None;
+            } else if !snap.paused {
                 // The user resumed it (or the download finished/was cancelled).
                 self.paused_by_us = None;
                 if snap.state != "None" {
@@ -326,10 +330,12 @@ pub async fn run(app: Arc<App>, mut shutdown: watch::Receiver<bool>, poll: Durat
             continue;
         }
         let snapshot = read_snapshot(app.port()).await;
-        let idle = idle_time().unwrap_or(Duration::ZERO);
+        // If the idle time cannot be read, assume "idle": treating it as "active" would pause
+        // downloads and never resume them.
+        let idle = idle_time().unwrap_or(settings.idle_threshold);
         let mut effects = app.downloads_step(snapshot.as_ref(), idle, &settings);
         if let Some(snap) = snapshot.as_ref().filter(|s| s.running()) {
-            if frozen.contains(&snap.app_id) {
+            if frozen.contains(&snap.app_id) && !effects.contains(&Effect::Pause(snap.app_id)) {
                 effects.push(Effect::Pause(snap.app_id));
             }
         }
@@ -453,6 +459,17 @@ mod tests {
             vec![Effect::Resume(7)]
         );
         assert!(p.step(Some(&paused), ACTIVE, t0, &IDLE_OFF).is_empty());
+    }
+
+    #[test]
+    fn does_not_resume_a_different_download_than_the_one_we_paused() {
+        let mut p = Planner::default();
+        let t0 = Instant::now();
+        p.step(Some(&snap("Updating", false, 7, 1)), ACTIVE, t0, &IDLE_ON);
+        // App 7 vanished; the user's own paused download 9 is now shown.
+        let other = snap("Updating", true, 9, 1);
+        assert!(p.step(Some(&other), LONG_IDLE, t0, &IDLE_ON).is_empty());
+        assert!(p.step(Some(&other), LONG_IDLE, t0, &IDLE_ON).is_empty());
     }
 
     #[test]
