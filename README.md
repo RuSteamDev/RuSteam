@@ -363,7 +363,7 @@ To add a language, add a block to `crates/rusteam-injector/assets/i18n.js` with 
 
 ## Credits
 
-RuSteam learned from [Project Millennium](https://github.com/SteamClientHomebrew/Millennium) (MIT) and [steam-easygrid](https://github.com/luthor112/steam-easygrid) (MIT); no code was copied. Game data comes from [PCGamingWiki](https://www.pcgamingwiki.com/) (CC BY-NC-SA 3.0) and artwork from [SteamGridDB](https://www.steamgriddb.com/). See [`CREDITS.md`](CREDITS.md).
+Thanks to [@msad12](https://github.com/msad12), who sent the first pull request ([#1](https://github.com/RuSteamDev/RuSteam/pull/1)) with the hardening, bug and security fixes. RuSteam learned from [Project Millennium](https://github.com/SteamClientHomebrew/Millennium) (MIT) and [steam-easygrid](https://github.com/luthor112/steam-easygrid) (MIT); no code was copied. Game data comes from [PCGamingWiki](https://www.pcgamingwiki.com/) (CC BY-NC-SA 3.0) and artwork from [SteamGridDB](https://www.steamgriddb.com/). See [`CREDITS.md`](CREDITS.md).
 
 ---
 

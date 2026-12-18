@@ -4,6 +4,16 @@ RuSteam is an independent project written in pure Rust. We learned **ideas and a
 no code was copied from them (we have our own Rust implementations). Both projects are MIT-licensed and are
 credited here out of respect for their copyright.
 
+## Contributors
+
+- **[@msad12](https://github.com/msad12)**: author of the first pull request,
+  [#1 "Harden RuSteam: bug fixes, tests and a gated release"](https://github.com/RuSteamDev/RuSteam/pull/1). It fixed
+  serious bugs and security problems (safe save restores, PID verification before process tuning, debug flag ownership,
+  large image limits in SteamGridDB, CDP hardening), added tests, keyboard access for the Steam UI, new themes,
+  `CONTRIBUTING.md`, issue and PR templates, and a release process that only publishes after the checks pass.
+  Thank you! His contributions are part of RuSteam under its GPL-3.0-only license, with his agreement.
+- **RuSteam contributors**: everyone who reports issues, translates or sends changes.
+
 ## Projects that inspired us
 
 | Project | License | What we learned / how we used it |
