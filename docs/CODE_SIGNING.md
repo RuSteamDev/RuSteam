@@ -21,7 +21,7 @@ warnings may fade over weeks rather than instantly. It is still the proper fix, 
 
 ## Signing a local build
 
-`scripts/dist.ps1` signs the executables, the installer and the uninstaller when a certificate file is provided:
+`scripts/dist.ps1` signs the executables and the installer (the uninstaller is a copy of it) when a certificate file is provided:
 
 ```powershell
 $env:RUSTEAM_SIGN_PFX      = 'C:\path\to\certificate.pfx'

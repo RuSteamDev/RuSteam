@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 description = "RuSteam background service: config, logging, bridge"
+build = "build.rs"
 
 [lib]
 name = "rusteam_core"
@@ -38,6 +39,9 @@ tracing-subscriber.workspace = true
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true
 windows-sys.workspace = true
+
+[build-dependencies]
+winresource.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

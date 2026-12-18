@@ -1,0 +1,30 @@
+[package]
+name = "rusteam-installer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "RuSteam installer: a single-file native wizard (Install / Repair / Uninstall)"
+build = "build.rs"
+
+[[bin]]
+name = "rusteam-installer"
+path = "src/main.rs"
+
+[dependencies]
+rusteam-core.workspace = true
+anyhow.workspace = true
+directories.workspace = true
+eframe.workspace = true
+rfd.workspace = true
+winreg.workspace = true
+windows.workspace = true
+windows-sys = { workspace = true, features = ["Win32_Globalization"] }
+zip.workspace = true
+
+[build-dependencies]
+winresource.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

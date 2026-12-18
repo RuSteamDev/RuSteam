@@ -24,7 +24,8 @@ Tests must never touch a real Steam installation, the registry or the network. U
 - Release builds use `panic = "abort"`, so avoid `unwrap`/`expect` on runtime data; return an error instead.
 - Keep pull requests small and focused, and explain what changed and why.
 - Documentation, comments and messages are in English.
-- To add a language, add a block to `crates/rusteam-injector/assets/i18n.js` with the same keys as `en`.
+- RuSteam is licensed under GPL-3.0-only; contributions you submit are licensed the same way. Do not add code under a license that is incompatible with GPL-3.0.
+- To add a language, add a block to `crates/rusteam-injector/assets/i18n.js` with the same keys as `en`, and a matching block in `crates/rusteam-installer/src/i18n.rs`.
 
 ## Reporting security issues
 

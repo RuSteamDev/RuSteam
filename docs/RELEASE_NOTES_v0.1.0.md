@@ -1,6 +1,6 @@
 # RuSteam v0.1.0 (pre-alpha)
 
-First public release of **RuSteam**, a pure-Rust mod for the Steam client. It customizes Steam's own interface (themes, performance modes, handy game tools) and never touches game processes or game files. Free, open source (MIT or Apache-2.0), no ads. Not affiliated with Valve.
+First public release of **RuSteam**, a pure-Rust mod for the Steam client. It customizes Steam's own interface (themes, performance modes, handy game tools) and never touches game processes or game files. Free, open source (GPL-3.0-only), no ads. Not affiliated with Valve.
 
 ## Highlights
 

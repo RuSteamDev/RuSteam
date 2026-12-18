@@ -39,8 +39,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Install Inno Setup
-        run: choco install innosetup -y --no-progress
       - name: Build packages
         run: powershell -ExecutionPolicy Bypass -File scripts\dist.ps1
       - uses: actions/upload-artifact@v4

@@ -236,7 +236,7 @@ API v2 (`/games/steam/{id}`, `/grids|heroes|logos/game/{id}`, `Authorization: Be
 Steam setting + read-only `appmanifest_<id>.acf`: with a read-only manifest, **the game starts normally** (tried with DDNet); as a side effect, `LastPlayed` cannot be written to the manifest. Since no real update was awaited, "does it actually block the update" is **not verified**; that is why the third layer (pause if it gets queued) exists.
 
 ### Packaging
-An installer package built with Inno Setup 6.7 (per-user, `/VERYSILENT` install + uninstall tried): the "Start with Windows" entry was written at install and removed at uninstall, and the user's own debug flag was preserved. Portable zip: with `portable.flag`, the settings were created next to the exe.
+The former Inno Setup installer (replaced by `crates/rusteam-installer`; per-user, `/VERYSILENT` install + uninstall tried): the "Start with Windows" entry was written at install and removed at uninstall, and the user's own debug flag was preserved. Portable zip: with `portable.flag`, the settings were created next to the exe.
 
 ## Still not verified (current)
 - The SteamGridDB live API.

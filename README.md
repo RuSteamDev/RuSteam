@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" width="220" alt="RuSteam Logo"></p>
+
 <div align="center">
 
 # RuSteam
@@ -9,7 +11,7 @@ No Electron · No bundled Chromium · Never touches game processes · 100% free 
 ![Status](https://img.shields.io/badge/status-v0.1%20pre--alpha-orange)
 ![Rust](https://img.shields.io/badge/rust-1.88%2B-dea584?logo=rust)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
-![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue)
+![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)
 
 </div>
 
@@ -60,7 +62,7 @@ the Steam interface only: a **RUSTEAM** tab in the top bar, themes, and a "game 
 | :-- | :-- |
 | Pure Rust locally | The background service, installer helper and tools are Rust. The injected layer is plain CSS/JS. |
 | Games are never touched | No DLL injection, no memory access, no hooks. Game processes and game files are left alone. |
-| Free and open source | No ads, no subscriptions, no paywalls. MIT or Apache-2.0, your choice. |
+| Free and open source | No ads, no subscriptions, no paywalls. Licensed under GPL-3.0-only. |
 | Transparent and reversible | Everything RuSteam changes can be undone from the panel or by the uninstaller. |
 
 ---
@@ -96,7 +98,7 @@ Download the latest files from the [Releases page](https://github.com/RuSteamDev
 
 | Package | For whom |
 | :-- | :-- |
-| **`RuSteam-<version>-setup.exe`** | Most users. Installs per user (no administrator rights), offers a **"Start RuSteam with Windows"** checkbox and an optional desktop shortcut. The installer speaks the same six languages. |
+| **`RuSteam-<version>-setup.exe`** | Most users. A single self-contained file (native Rust window, nothing else to download). Installs per user (no administrator rights) with **Install / Update**, **Repair** and **Uninstall**, finds your Steam folder, and offers a **"Start RuSteam with Windows"** checkbox and an optional desktop shortcut. It speaks the same six languages and replaces an older Inno Setup install in place. |
 | **`RuSteam-<version>-portable.zip`** | No installation. Extract anywhere and run `rusteam.exe`. A `portable.flag` file (or a `config.toml`) next to the exe keeps `config.toml`, `themes\` and the log **next to the exe**; nothing is written to `%APPDATA%`. |
 
 Verify downloads against `SHA256SUMS.txt`.
@@ -115,7 +117,7 @@ Then open Steam: a **RUSTEAM** tab appears next to LIBRARY and COMMUNITY.
 
 ## Uninstalling
 
-**Installed version:** use *Settings → Apps → RuSteam → Uninstall* (or the Start menu entry **Uninstall RuSteam**).
+**Installed version:** use *Settings → Apps → RuSteam → Uninstall* (or run the setup file again and press **Uninstall**). Files you added yourself, such as your own themes in the install folder, are left in place.
 The uninstaller first stops RuSteam and then runs `rusteam-core cleanup`, which
 
 - removes everything RuSteam injected into the open Steam windows (tab, panel, themes, styles),
@@ -327,7 +329,7 @@ Report vulnerabilities privately as described in [`SECURITY.md`](SECURITY.md).
 
 ## Building from source
 
-Requirements: Windows 10/11, Steam, [Rust](https://rustup.rs/) 1.88+; for the installer also [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`).
+Requirements: Windows 10/11, Steam, [Rust](https://rustup.rs/) 1.88+. The installer is built by `scripts\dist.ps1` itself; no extra tools are needed (a plain `cargo build` produces an installer with no files embedded).
 
 ```powershell
 git clone https://github.com/RuSteamDev/RuSteam.git
@@ -344,7 +346,7 @@ RuSteam/
 ├── crates/rusteam-core/        service, GUI app (rusteam.exe), CLI (rusteam-core.exe), game tools backend
 ├── crates/rusteam-injector/    CDP client, payloads, bridge, assets (ui.js, ui_game.js, i18n.js, palette.js)
 ├── themes/                     bundled themes
-├── installer/rusteam.iss       Inno Setup script (installer + uninstaller, 6 languages)
+├── crates/rusteam-installer/   single-file installer + uninstaller (egui, 6 languages)
 ├── scripts/dist.ps1            builds the release packages
 └── docs/findings.md            technical findings verified on a real Steam client
 ```
@@ -367,12 +369,7 @@ RuSteam learned from [Project Millennium](https://github.com/SteamClientHomebrew
 
 ## License
 
-Licensed under either of
-
-- [MIT license](LICENSE-MIT)
-- [Apache License 2.0](LICENSE-APACHE)
-
-at your option. Unless you state otherwise, contributions you submit are dual-licensed the same way.
+RuSteam is licensed under the [GNU General Public License v3.0 only](LICENSE) (`GPL-3.0-only`). Unless you state otherwise, contributions you submit are licensed the same way.
 
 ---
 

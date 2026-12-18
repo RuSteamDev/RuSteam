@@ -5,12 +5,16 @@ This project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- The RuSteam logo and icon (`assets/`): shown in the README, as the icon of the executables and of the installer window, and in the installer header (now in the logo's violet colors)
+- `rusteam-installer`: a single-file native Rust installer (Install / Repair / Uninstall, per user, no administrator rights) that replaces the Inno Setup installer
 - Three palette themes: `arctic-teal`, `crimson-dusk` and `desert-sand`
 - Keyboard access in the Steam UI: the RUSTEAM tab and artwork cards can be focused and activated, Escape closes the game tools window first
 - `CONTRIBUTING.md`, issue templates, a pull request template and Dependabot
 - The log file is also rotated while RuSteam is running
 
 ### Changed
+- Relicensed to GPL-3.0-only: a single `LICENSE` file replaces `LICENSE-MIT` and `LICENSE-APACHE`
+- `scripts/dist.ps1` and the release workflow build `rusteam-installer` instead of using Inno Setup
 - Releases are only published after formatting, lint and tests pass
 - `rusteam-core` refuses to start while RuSteam is already running
 - A game folder that cannot be scanned completely counts as "unknown" for anti-cheat, so the game is left alone

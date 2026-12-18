@@ -24,8 +24,11 @@ credited here out of respect for their copyright.
 ## Libraries
 
 Main Rust libraries: `tokio`, `serde`, `toml`, `tracing`, `tokio-tungstenite`, `ureq`, `image`, `zip`,
-`windows-sys`, `winreg`, `directories`, `thiserror`. All are distributed under permissive licenses such as MIT
-and/or Apache-2.0; for details, see `Cargo.lock` and each library's crates.io page.
+`windows-sys`, `winreg`, `directories`, `thiserror`; the installer also uses `eframe`/`egui` and `rfd`. All are
+distributed under permissive licenses such as MIT and/or Apache-2.0, which are compatible with RuSteam's
+GPL-3.0-only license; for details, see `Cargo.lock` and each library's crates.io page. The installer window also
+embeds the fonts that ship with `egui` (Ubuntu-Light, Hack, Noto Emoji and emoji-icon-font); their licenses are listed
+in the [egui repository](https://github.com/emilk/egui).
 
 ## No official affiliation
 

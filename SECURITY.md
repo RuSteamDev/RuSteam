@@ -18,7 +18,7 @@ RuSteam is a tool that injects code into Steam's UI layer. For this reason, secu
 
 ## Reporting a vulnerability
 
-If you find a security vulnerability, please do not open a public issue. Use GitHub's private vulnerability reporting (**Security > Report a vulnerability**) on the repository (it will be enabled when the repository is published).
+If you find a security vulnerability, please do not open a public issue. Use GitHub's private vulnerability reporting (**Security > Report a vulnerability**) on the repository (it will be enabled when the repository is published). If that is not available, email <rusteam45@gmail.com> instead.
 
 Please include the following in your report:
 - The affected version and your Windows version

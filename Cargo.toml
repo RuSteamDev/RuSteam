@@ -6,11 +6,12 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
-license = "MIT OR Apache-2.0"
+license = "GPL-3.0-only"
 
 [workspace.dependencies]
 # Internal crates
 rusteam-injector = { path = "crates/rusteam-injector" }
+rusteam-core = { path = "crates/rusteam-core" }
 
 # External dependencies (versions are managed in one place)
 anyhow = "1"
@@ -32,6 +33,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 winreg = "0.55"
 # 9.8 and later need Rust 1.89, above our minimum supported version.
 zip = { version = "~9.7.3", default-features = false, features = ["deflate"] }
+# The installer GUI. eframe 0.34+ needs Rust 1.92, above our minimum supported version.
+eframe = { version = "~0.33.3", default-features = false, features = ["glow", "default_fonts"] }
+rfd = { version = "0.15", default-features = false }
+winresource = "0.1"
+windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Power", "Win32_System_SystemInformation"] }
 
 [profile.release]
