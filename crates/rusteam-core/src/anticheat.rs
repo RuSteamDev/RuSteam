@@ -211,7 +211,17 @@ pub fn find_install_dir(steam: &SteamInstall, app_id: u32) -> Option<PathBuf> {
 
 /// Local anti-cheat check for a game (excluding VAC).
 pub fn check_local(steam: &SteamInstall, app_id: u32) -> AcStatus {
-    check_with(find_install_dir(steam, app_id), running_processes())
+    check_local_with(steam, app_id, running_processes())
+}
+
+/// Like [`check_local`], with the running anti-cheat processes passed in. Tests use this so their
+/// result does not depend on what happens to be running on the machine.
+pub(crate) fn check_local_with(
+    steam: &SteamInstall,
+    app_id: u32,
+    processes: Vec<Kind>,
+) -> AcStatus {
+    check_with(find_install_dir(steam, app_id), processes)
 }
 
 fn check_with(install_dir: Option<PathBuf>, processes: Vec<Kind>) -> AcStatus {
