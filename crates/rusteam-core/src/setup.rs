@@ -105,8 +105,8 @@ pub fn ensure_ready(
 ) -> Outcome {
     // A corrupt state.toml must not block startup: keep it as .bak and continue with defaults
     // (the debug flag is then treated as foreign, so RuSteam will never delete it).
-    if State::load(state_path).is_err() {
-        State::load_or_recover(state_path);
+    if let Err(e) = State::load_or_recover(state_path) {
+        warn!(error = %e, "could not read state.toml");
     }
     let outcome = ensure_debug_ready(host, steam, state_path, port);
     if outcome != Outcome::Ready {
@@ -185,7 +185,14 @@ fn ensure_debug_ready(
 }
 
 fn ask_autostart_once(host: &dyn Host, state_path: &Path) {
-    let mut state = State::load_or_recover(state_path);
+    let mut state = match State::load_or_recover(state_path) {
+        Ok(state) => state,
+        Err(e) => {
+            // Saving now would overwrite a file we could not read; ask again next time.
+            warn!(error = %e, "could not read state.toml; skipping the autostart question");
+            return;
+        }
+    };
     if state.autostart_asked {
         return;
     }
