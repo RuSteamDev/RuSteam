@@ -127,7 +127,8 @@ pub async fn run<E: Env + Send + Sync, T: Tune + Send>(
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     let mut engaged_game: Option<u32> = None;
-    let mut skipped_game: Option<u32> = None;
+    // The game that was judged unsafe (or undecidable), with the state reported for it.
+    let mut skipped: Option<(u32, SleepState)> = None;
     let mut hidden_trimmed = false;
     let mut applied_settings: Option<Settings> = None;
     let mut perf_fixed = false;
@@ -153,7 +154,7 @@ pub async fn run<E: Env + Send + Sync, T: Tune + Send>(
             hidden_trimmed = false;
         }
         if game.is_none() {
-            skipped_game = None;
+            skipped = None;
         }
 
         let state = if sleeping_wanted {
@@ -163,8 +164,12 @@ pub async fn run<E: Env + Send + Sync, T: Tune + Send>(
                 tuner.apply_hard_cap(settings.cap_mb);
                 tuner.set_eco_qos(true);
                 SleepState::Active { app_id }
-            } else if skipped_game == Some(app_id) {
-                state_tx.borrow().clone()
+            } else if let Some((_, skipped_state)) =
+                skipped.as_ref().filter(|(id, _)| *id == app_id)
+            {
+                // Reported again as-is: the shared state may be Off/Idle if the feature was
+                // switched off and on again while this game kept running.
+                skipped_state.clone()
             } else {
                 match env.anticheat(app_id).await {
                     status if status.allows_intervention() => {
@@ -189,16 +194,18 @@ pub async fn run<E: Env + Send + Sync, T: Tune + Send>(
                             ?kinds,
                             "AC Safe Mode: anti-cheat detected; sleep mode not applied"
                         );
-                        skipped_game = Some(app_id);
-                        SleepState::SkippedAntiCheat { app_id, kinds }
+                        let state = SleepState::SkippedAntiCheat { app_id, kinds };
+                        skipped = Some((app_id, state.clone()));
+                        state
                     }
                     AcStatus::Unknown(reason) => {
                         warn!(
                             app_id,
                             reason, "anti-cheat status unknown; staying on the safe side"
                         );
-                        skipped_game = Some(app_id);
-                        SleepState::SkippedUnknown { app_id, reason }
+                        let state = SleepState::SkippedUnknown { app_id, reason };
+                        skipped = Some((app_id, state.clone()));
+                        state
                     }
                     AcStatus::NoneFound => unreachable!("NoneFound allows intervention"),
                 }
@@ -529,6 +536,27 @@ mod tests {
         rig.perf_tx.send(perf(false, false, 96)).unwrap();
         until(&mut rig.state_rx, SleepState::Off).await;
         assert!(rig.tuner.count("restore") >= 1);
+        stop(rig).await;
+    }
+
+    #[tokio::test]
+    async fn skipped_game_keeps_its_state_after_the_feature_is_toggled() {
+        let mut rig = start(perf(true, false, 96));
+        *rig.shared.ac.lock().unwrap() = Some(AcStatus::Detected(vec![Kind::BattlEye]));
+        rig.shared.game.store(5, Ordering::SeqCst);
+        let skipped = SleepState::SkippedAntiCheat {
+            app_id: 5,
+            kinds: vec![Kind::BattlEye],
+        };
+        until(&mut rig.state_rx, skipped.clone()).await;
+
+        rig.perf_tx.send(perf(false, false, 96)).unwrap();
+        until(&mut rig.state_rx, SleepState::Off).await;
+        rig.perf_tx.send(perf(true, false, 96)).unwrap();
+        until(&mut rig.state_rx, skipped).await;
+        sleep(FAST * 4).await;
+        assert_eq!(rig.tuner.count("cap"), 0);
+        assert_eq!(rig.tuner.count("trim"), 0);
         stop(rig).await;
     }
 
