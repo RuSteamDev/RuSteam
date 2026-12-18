@@ -17,6 +17,12 @@ pub const BINDING_NAME: &str = "rusteamBridge";
 /// Maximum size of a single request.
 pub const MAX_REQUEST_BYTES: usize = 256 * 1024;
 
+/// Longest accepted command name.
+pub const MAX_COMMAND_BYTES: usize = 64;
+
+/// Largest request id a JS number can represent exactly; larger ids would come back altered.
+const MAX_SAFE_ID: u64 = (1 << 53) - 1;
+
 pub type BridgeResult = Result<Value, String>;
 
 /// The side that handles commands coming from the UI (implemented in the core).
@@ -40,12 +46,21 @@ pub fn parse_request(payload: &str) -> Result<Request, &'static str> {
     let id = value
         .get("id")
         .and_then(Value::as_u64)
-        .ok_or("request has no id")?;
+        .filter(|id| *id <= MAX_SAFE_ID)
+        .ok_or("request has no valid id")?;
     let command = value
         .get("cmd")
         .and_then(Value::as_str)
         .ok_or("request has no cmd")?
         .to_string();
+    let well_formed = !command.is_empty()
+        && command.len() <= MAX_COMMAND_BYTES
+        && command
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.');
+    if !well_formed {
+        return Err("invalid command name");
+    }
     let args = value.get("args").cloned().unwrap_or(Value::Null);
     Ok(Request { id, command, args })
 }
@@ -57,8 +72,7 @@ pub fn reply_script(id: u64, result: &BridgeResult) -> String {
         Ok(data) => (true, data.clone()),
         Err(message) => (false, json!(message)),
     };
-    let literal =
-        serde_json::to_string(&body.to_string()).expect("a string is always serializable");
+    let literal = crate::style::js_string_literal(&body.to_string());
     format!(
         "(() => {{ const u = window.__rusteamUi; \
            if (u && u.onReply) u.onReply({id}, {ok}, JSON.parse({literal})); }})()"
@@ -111,6 +125,27 @@ mod tests {
         assert!(script.contains("onReply(3, true, JSON.parse("));
         let literal = serde_json::to_string(&evil.to_string()).unwrap();
         assert!(script.contains(&literal));
+    }
+
+    #[test]
+    fn rejects_bad_command_names_and_unsafe_ids() {
+        let long = "a".repeat(MAX_COMMAND_BYTES + 1);
+        for bad in [
+            r#"{"id":1,"cmd":""}"#.to_string(),
+            r#"{"id":1,"cmd":"a b"}"#.to_string(),
+            r#"{"id":1,"cmd":"x');alert(1)"}"#.to_string(),
+            format!(r#"{{"id":1,"cmd":"{long}"}}"#),
+            r#"{"id":9007199254740993,"cmd":"x"}"#.to_string(),
+        ] {
+            assert!(parse_request(&bad).is_err(), "{bad}");
+        }
+        assert!(parse_request(r#"{"id":9007199254740991,"cmd":"set_setting"}"#).is_ok());
+    }
+
+    #[test]
+    fn reply_escapes_line_separators() {
+        let script = reply_script(1, &Ok(json!("a\u{2028}b\u{2029}c")));
+        assert!(!script.contains('\u{2028}') && !script.contains('\u{2029}'));
     }
 
     #[test]
