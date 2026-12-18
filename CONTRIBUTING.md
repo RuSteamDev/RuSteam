@@ -14,7 +14,7 @@ cargo test --workspace
 ```
 
 `fmt`, `clippy` (with warnings as errors) and `test` must all pass; CI runs the same checks.
-Tests must never touch a real Steam installation, the registry or the network. Use the existing fakes (`rusteam_core::steam::testing`, `rusteam_injector::testing`) and temporary folders.
+Tests must never touch a real Steam installation, the registry or the network. Use the existing fakes (`steam::testing` and `net::testing` in `rusteam-core`, `testing` in `rusteam-injector`) and temporary folders.
 
 ## Guidelines
 
