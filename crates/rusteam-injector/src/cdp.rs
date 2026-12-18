@@ -100,7 +100,7 @@ async fn http_get(addr: SocketAddr, path: &str) -> Result<Vec<u8>, CdpError> {
             if let Some(split) = find_header_end(&raw) {
                 let head = parse_head(&raw[..split])?;
                 if let Some(len) = head.content_length {
-                    if raw.len() >= split + 4 + len {
+                    if raw.len() - (split + 4) >= len {
                         return Ok(raw[split + 4..split + 4 + len].to_vec());
                     }
                 }
@@ -116,8 +116,12 @@ async fn http_get(addr: SocketAddr, path: &str) -> Result<Vec<u8>, CdpError> {
         }
         // If the server closed the connection: when the headers are complete, treat the rest as the body.
         let split = find_header_end(&raw).ok_or(CdpError::Http("end of headers not found"))?;
-        parse_head(&raw[..split])?;
-        Ok(raw[split + 4..].to_vec())
+        let head = parse_head(&raw[..split])?;
+        let body = &raw[split + 4..];
+        if head.content_length.is_some_and(|len| body.len() < len) {
+            return Err(CdpError::Http("response body is truncated"));
+        }
+        Ok(body.to_vec())
     };
     timeout(IO_TIMEOUT, exchange)
         .await
@@ -135,7 +139,8 @@ fn find_header_end(raw: &[u8]) -> Option<usize> {
 fn parse_head(head: &[u8]) -> Result<Head, CdpError> {
     let head = String::from_utf8_lossy(head).to_ascii_lowercase();
     let mut lines = head.lines();
-    if !lines.next().is_some_and(|l| l.contains(" 200")) {
+    // Status line: `HTTP/1.1 200 OK`; the code must be the second token.
+    if lines.next().and_then(|l| l.split_whitespace().nth(1)) != Some("200") {
         return Err(CdpError::Http("status code is not 200"));
     }
     let mut content_length = None;
@@ -144,7 +149,19 @@ fn parse_head(head: &[u8]) -> Result<Head, CdpError> {
             continue;
         };
         match name.trim() {
-            "content-length" => content_length = value.trim().parse().ok(),
+            "content-length" => {
+                let len: usize = value
+                    .trim()
+                    .parse()
+                    .map_err(|_| CdpError::Http("invalid Content-Length"))?;
+                if len as u64 > MAX_HTTP_BYTES {
+                    return Err(CdpError::Http("response too large"));
+                }
+                if content_length.is_some_and(|prev| prev != len) {
+                    return Err(CdpError::Http("conflicting Content-Length headers"));
+                }
+                content_length = Some(len);
+            }
             "transfer-encoding" if value.contains("chunked") => {
                 return Err(CdpError::Http("chunked responses are not supported"));
             }
@@ -196,9 +213,10 @@ impl Session {
         self.next_id += 1;
 
         let request = json!({ "id": id, "method": method, "params": params });
-        self.ws.send(Message::text(request.to_string())).await?;
 
         let wait = async {
+            // Sending is inside the timeout too: a peer that stops reading must not hang us.
+            self.ws.send(Message::text(request.to_string())).await?;
             loop {
                 match self.ws.next().await {
                     None | Some(Ok(Message::Close(_))) => return Err(CdpError::Closed),
@@ -439,6 +457,100 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
+    /// Serves each chunk as a separate write (with a pause), then keeps the socket open.
+    async fn serve_raw(chunks: Vec<Vec<u8>>) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf).await;
+            for chunk in chunks {
+                let _ = stream.write_all(&chunk).await;
+                let _ = stream.flush().await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn header_case_and_split_reads_are_handled() {
+        let addr = serve_raw(vec![
+            b"HTTP/1.1 200 OK\r\nCONTENT-LENGTH :  2 \r\n\r".to_vec(),
+            b"\n[".to_vec(),
+            b"]".to_vec(),
+        ])
+        .await;
+        assert!(list_targets_at(addr).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn oversized_or_invalid_content_length_is_rejected_quickly() {
+        for value in [
+            "99999999999999999999999",
+            "18446744073709551615",
+            "5000000",
+            "abc",
+        ] {
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {value}\r\n\r\n[");
+            let addr = serve_raw(vec![head.into_bytes()]).await;
+            let started = std::time::Instant::now();
+            assert!(
+                matches!(list_targets_at(addr).await, Err(CdpError::Http(_))),
+                "{value}"
+            );
+            assert!(started.elapsed() < Duration::from_secs(2), "{value}");
+        }
+    }
+
+    #[tokio::test]
+    async fn non_200_status_is_rejected() {
+        for status in [
+            "HTTP/1.1 500 Internal Server Error 200",
+            "HTTP/1.1 404 Not Found",
+        ] {
+            let reply = format!("{status}\r\nContent-Length: 2\r\n\r\n[]");
+            let addr = serve_raw(vec![reply.into_bytes()]).await;
+            assert!(matches!(
+                list_targets_at(addr).await,
+                Err(CdpError::Http(_))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn truncated_body_on_close_is_an_error() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n[{")
+                .await;
+        });
+        assert!(matches!(
+            list_targets_at(addr).await,
+            Err(CdpError::Http("response body is truncated"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn stalled_headers_time_out() {
+        let addr = serve_raw(vec![b"HTTP/1.1 200 OK\r\nContent-Len".to_vec()]).await;
+        assert!(matches!(
+            list_targets_at(addr).await,
+            Err(CdpError::Timeout(_))
+        ));
+    }
+
     #[tokio::test]
     async fn invalid_json_is_an_error() {
         let addr = serve_http("this is not json".into()).await;
@@ -511,6 +623,27 @@ mod tests {
             Err(CdpError::Script(msg)) => assert!(msg.contains("boom")),
             other => panic!("unexpected: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn call_fails_with_closed_when_target_drops_mid_call() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let _ = ws.next().await;
+            drop(ws);
+        });
+        let mut s = session_to(addr, "/devtools/page/A").await;
+        let err = s.call("Any.method", json!({})).await.unwrap_err();
+        assert!(
+            matches!(err, CdpError::Closed | CdpError::WebSocket(_)),
+            "{err:?}"
+        );
+        assert!(s.next_event().await.is_none());
     }
 
     #[tokio::test]
