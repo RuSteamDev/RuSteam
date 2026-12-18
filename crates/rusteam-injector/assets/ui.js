@@ -478,6 +478,7 @@
   let style = null;
   let observer = null;
   let booted = false;
+  let destroyed = false;
   const onKey = (e) => {
     if (e.key !== 'Escape') return;
     if (modal) { closeModal(); return; }
@@ -488,7 +489,8 @@
   const schedule = () => {
     if (rafPending) return;
     rafPending = true;
-    requestAnimationFrame(() => { rafPending = false; ensureTab(); positionPanel(); });
+    /* A frame requested just before destroy() must not add the tab again. */
+    requestAnimationFrame(() => { rafPending = false; if (destroyed) return; ensureTab(); positionPanel(); });
   };
 
   const loadLanguageWithRetry = (attempt) => {
@@ -527,6 +529,7 @@
   }
 
   ui.destroy = () => {
+    destroyed = true;
     closePanel();
     stopGameTools();
     if (finishTimer) { clearInterval(finishTimer); finishTimer = null; }
