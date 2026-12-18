@@ -54,4 +54,16 @@ mod tests {
         assert_eq!(parse_version(""), None);
         assert_eq!(parse_version("random text"), None);
     }
+
+    #[test]
+    fn handles_crlf_bom_and_key_case() {
+        let text = "\u{feff}\"win64\"\r\n{\r\n\t\"Version\"\t\"42\"\r\n}\r\n";
+        assert_eq!(parse_version(text), Some(42));
+    }
+
+    #[test]
+    fn overflowing_version_is_none() {
+        let text = "\"win64\"\n{\n\t\"version\"\t\"99999999999999999999999\"\n}\n";
+        assert_eq!(parse_version(text), None);
+    }
 }

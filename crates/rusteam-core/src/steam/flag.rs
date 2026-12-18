@@ -45,13 +45,11 @@ pub fn status(steam: &SteamInstall, state_path: &Path) -> Result<FlagStatus, Ste
         return Ok(FlagStatus::Absent);
     }
     let state = State::load(state_path)?;
-    Ok(
-        if state.owned_debug_flag.as_deref() == Some(flag.as_path()) {
-            FlagStatus::Owned
-        } else {
-            FlagStatus::Foreign
-        },
-    )
+    Ok(if is_recorded_owner(&state, &flag) {
+        FlagStatus::Owned
+    } else {
+        FlagStatus::Foreign
+    })
 }
 
 pub fn enable(steam: &SteamInstall, state_path: &Path) -> Result<EnableOutcome, SteamError> {
@@ -80,10 +78,12 @@ pub fn enable(steam: &SteamInstall, state_path: &Path) -> Result<EnableOutcome, 
 pub fn disable(steam: &SteamInstall, state_path: &Path) -> Result<DisableOutcome, SteamError> {
     let flag = steam.debug_flag_path();
     let mut state = State::load(state_path)?;
-    let owned = state.owned_debug_flag.as_deref() == Some(flag.as_path());
+    let owned = is_recorded_owner(&state, &flag);
 
     if !exists(&flag)? {
-        if state.owned_debug_flag.take().is_some() {
+        // Only clear our own record: ownership of another installation's flag must survive.
+        if owned {
+            state.owned_debug_flag = None;
             state.save(state_path)?;
         }
         return Ok(DisableOutcome::Absent);
@@ -95,6 +95,26 @@ pub fn disable(steam: &SteamInstall, state_path: &Path) -> Result<DisableOutcome
     state.owned_debug_flag = None;
     state.save(state_path)?;
     Ok(DisableOutcome::Removed)
+}
+
+/// Does `state` record `flag` as created by RuSteam? Windows paths are case-insensitive, and the
+/// registry (`c:/program files/...`) and default paths spell the same directory differently.
+fn is_recorded_owner(state: &State, flag: &Path) -> bool {
+    let Some(recorded) = state.owned_debug_flag.as_deref() else {
+        return false;
+    };
+    if recorded == flag {
+        return true;
+    }
+    // Compare component-wise so mixed `/` and `\\` separators and differing case still match.
+    cfg!(windows) && {
+        let norm = |p: &Path| -> Vec<String> {
+            p.components()
+                .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+                .collect()
+        };
+        norm(recorded) == norm(flag)
+    }
 }
 
 fn exists(path: &Path) -> Result<bool, SteamError> {
@@ -172,5 +192,54 @@ mod tests {
         fs::write(steam.debug_flag_path(), b"").unwrap();
 
         assert_eq!(status(&steam, &state).unwrap(), FlagStatus::Foreign);
+    }
+
+    #[test]
+    fn disable_keeps_ownership_record_of_another_install() {
+        let (_dir, steam, state) = fake_steam();
+        let other = std::path::PathBuf::from("elsewhere/.cef-enable-remote-debugging");
+        State {
+            owned_debug_flag: Some(other.clone()),
+            ..State::default()
+        }
+        .save(&state)
+        .unwrap();
+
+        assert_eq!(disable(&steam, &state).unwrap(), DisableOutcome::Absent);
+        assert_eq!(State::load(&state).unwrap().owned_debug_flag, Some(other));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ownership_ignores_path_case_on_windows() {
+        let (_dir, steam, state) = fake_steam();
+        let flag = steam.debug_flag_path();
+        State {
+            owned_debug_flag: Some(flag.to_string_lossy().to_uppercase().into()),
+            ..State::default()
+        }
+        .save(&state)
+        .unwrap();
+        fs::write(&flag, b"").unwrap();
+
+        assert_eq!(status(&steam, &state).unwrap(), FlagStatus::Owned);
+        assert_eq!(disable(&steam, &state).unwrap(), DisableOutcome::Removed);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ownership_ignores_separator_style_and_case_on_windows() {
+        let (_dir, steam, state) = fake_steam();
+        let flag = steam.debug_flag_path();
+        let mixed = flag.to_string_lossy().replace('\\', "/").to_uppercase();
+        State {
+            owned_debug_flag: Some(mixed.into()),
+            ..State::default()
+        }
+        .save(&state)
+        .unwrap();
+        fs::write(&flag, b"").unwrap();
+
+        assert_eq!(status(&steam, &state).unwrap(), FlagStatus::Owned);
     }
 }
