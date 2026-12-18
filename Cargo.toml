@@ -31,7 +31,7 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 winreg = "0.55"
 # 9.8 and later need Rust 1.89, above our minimum supported version.
-zip = { version = "~9.7.3", default-features = false, features = ["deflate"] }
+zip = { version = "~9.9.0", default-features = false, features = ["deflate"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Power", "Win32_System_SystemInformation"] }
 
 [profile.release]
