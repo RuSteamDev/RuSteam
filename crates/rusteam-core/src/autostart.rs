@@ -63,4 +63,10 @@ mod tests {
         let line = command_line(Path::new(r"C:\Program Files\RuSteam\rusteam.exe"));
         assert_eq!(line, r#""C:\Program Files\RuSteam\rusteam.exe""#);
     }
+
+    #[test]
+    fn command_line_keeps_unicode_paths() {
+        let line = command_line(Path::new(r"C:\Users\Müşteri Ağa\RuSteam\rusteam.exe"));
+        assert_eq!(line, "\"C:\\Users\\Müşteri Ağa\\RuSteam\\rusteam.exe\"");
+    }
 }

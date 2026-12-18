@@ -282,7 +282,7 @@ impl Config {
     /// Reads the file. If it does not exist, writes the defaults and returns them.
     pub fn load_or_create(path: &Path) -> Result<Self, ConfigError> {
         match fs::read_to_string(path) {
-            Ok(text) => toml::from_str(&text).map_err(|source| ConfigError::Parse {
+            Ok(text) => toml::from_str(strip_bom(&text)).map_err(|source| ConfigError::Parse {
                 path: path.to_path_buf(),
                 source: Box::new(source),
             }),
@@ -303,14 +303,36 @@ impl Config {
     }
 }
 
+/// Removes a leading UTF-8 byte order mark (Notepad on Windows may add one when a user edits the file).
+pub(crate) fn strip_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
 /// Creates the parent folder and writes the contents via a temporary file.
+///
+/// The data is flushed to disk before the rename, and the temporary file is removed if the
+/// rename fails (e.g. the target is locked), so no stray `.tmp` files accumulate.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> Result<(), ConfigError> {
+    use std::io::Write;
+
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| ConfigError::io(parent, e))?;
     }
-    let tmp = path.with_extension("toml.tmp");
-    fs::write(&tmp, text).map_err(|e| ConfigError::io(&tmp, e))?;
-    fs::rename(&tmp, path).map_err(|e| ConfigError::io(path, e))?;
+    let mut tmp_name = path.as_os_str().to_owned();
+    tmp_name.push(".tmp");
+    let tmp = PathBuf::from(tmp_name);
+    let written = fs::File::create(&tmp).and_then(|mut file| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(ConfigError::io(&tmp, e));
+    }
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(ConfigError::io(path, e));
+    }
     Ok(())
 }
 
@@ -382,5 +404,47 @@ mod tests {
             Config::load_or_create(&path),
             Err(ConfigError::Parse { .. })
         ));
+    }
+
+    #[test]
+    fn utf8_bom_is_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CONFIG_FILE);
+        fs::write(&path, "\u{feff}[performance]\npotato_mode = true\n").unwrap();
+        assert!(
+            Config::load_or_create(&path)
+                .unwrap()
+                .performance
+                .potato_mode
+        );
+    }
+
+    #[test]
+    fn corrupt_file_is_left_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CONFIG_FILE);
+        fs::write(&path, "potato_mode = [oops").unwrap();
+        assert!(Config::load_or_create(&path).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "potato_mode = [oops");
+    }
+
+    #[test]
+    fn write_atomic_replaces_existing_file_and_leaves_no_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dir with spaces").join(CONFIG_FILE);
+        write_atomic(&path, "a = 1\n").unwrap();
+        write_atomic(&path, "a = 2\n").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a = 2\n");
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn failed_rename_removes_the_temp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory in the target's place makes the rename fail.
+        let path = dir.path().join(CONFIG_FILE);
+        fs::create_dir(&path).unwrap();
+        assert!(write_atomic(&path, "a = 1\n").is_err());
+        assert!(!dir.path().join("config.toml.tmp").exists());
     }
 }
