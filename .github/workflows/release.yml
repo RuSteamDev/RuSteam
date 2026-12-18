@@ -5,12 +5,36 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+env:
+  CARGO_TERM_COLOR: always
+
 permissions:
-  contents: write
+  contents: read
+
+# Never run two releases for the same ref at once, and never cancel one that is publishing.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  package:
+  # The same gates as CI. Nothing is packaged or published unless they pass.
+  verify:
     runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  package:
+    needs: verify
+    runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -22,16 +46,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: rusteam-dist
+          if-no-files-found: error
           path: |
             RuSteam-*-setup.exe
             RuSteam-*-portable.zip
             SHA256SUMS.txt
+
+  # Only this job can write to the repository, and it runs no build code.
+  publish:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: rusteam-dist
       - name: Publish release assets
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
             RuSteam-*-setup.exe
             RuSteam-*-portable.zip
             SHA256SUMS.txt
+          fail_on_unmatched_files: true
           generate_release_notes: false

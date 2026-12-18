@@ -126,8 +126,11 @@ function InitializeUninstall(): Boolean;
 var
   ResultCode: Integer;
 begin
-  { Stop the running app first so it cannot re-inject while the cleanup runs. }
+  { Stop the running app first so it cannot re-inject while the cleanup runs, and so no process keeps the
+    installed files locked. Both executables are stopped: rusteam.exe is the background app, and a
+    rusteam-core.exe started by hand would also hold its file open. }
   Exec('taskkill.exe', '/IM rusteam.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/IM rusteam-core.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := True;
 end;
 
