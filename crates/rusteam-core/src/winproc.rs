@@ -308,13 +308,23 @@ impl Tune for Tuner {
                     report.processed += 1;
                 }
                 Verified::Foreign => {}
-                _ => report.failed += 1,
+                _ => {
+                    // Keep the record: the next `restore` retries it, and a new cap must not
+                    // mistake the capped values for the original ones.
+                    self.originals.insert(pid, original);
+                    report.failed += 1;
+                }
             }
         }
         for pid in std::mem::take(&mut self.eco) {
-            if live.contains(&pid) {
-                if let Verified::Ok(handle) = self.open_verified(pid) {
-                    handle.set_eco_qos(false);
+            if !live.contains(&pid) {
+                continue;
+            }
+            match self.open_verified(pid) {
+                Verified::Ok(handle) if handle.set_eco_qos(false) => {}
+                Verified::Foreign => {}
+                _ => {
+                    self.eco.insert(pid);
                 }
             }
         }
