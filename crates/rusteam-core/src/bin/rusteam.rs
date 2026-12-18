@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use rusteam_core::setup::{self, Outcome, SystemHost};
 use rusteam_core::{daemon, logging, platform, steam, Config, State};
 
-const INSTANCE_NAME: &str = "RuSteam.SingleInstance";
 const LOG_FILE: &str = "rusteam.log";
 
 fn main() {
@@ -36,7 +35,7 @@ fn fatal(text: &str) -> i32 {
 
 fn run() -> i32 {
     // A second instance exits silently.
-    let Some(_instance) = platform::acquire_single_instance(INSTANCE_NAME) else {
+    let Some(_instance) = platform::acquire_single_instance(daemon::INSTANCE_NAME) else {
         return 0;
     };
 
@@ -112,12 +111,8 @@ fn run() -> i32 {
         autostart_exe: exe,
         on_blocked: Some(std::sync::Arc::new(ask_about_blocked_build)),
     };
-    let result = runtime.block_on(daemon::run(params, async {
-        // Shut down on a console event (e.g. system shutdown); if the signal can't be installed, wait forever.
-        if daemon::console_shutdown_signal().await.is_err() {
-            std::future::pending::<()>().await;
-        }
-    }));
+    // Shut down on a console event (e.g. system shutdown); if the signal can't be installed, wait forever.
+    let result = runtime.block_on(daemon::run(params, daemon::shutdown_signal()));
     // Don't let an open dialog keep the runtime waiting.
     runtime.shutdown_background();
     match result {

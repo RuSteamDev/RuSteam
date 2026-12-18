@@ -199,19 +199,44 @@ pub async fn run(params: Params, stop: impl Future<Output = ()>) -> Result<()> {
         _ = quit.wait_for(|requested| *requested) => info!("shutdown requested from the UI"),
     }
     info!("shutting down; restoring the Steam UI");
-    stop_tx.send(true)?;
-    supervisor.await?;
-    guard.await?;
+    // Join every task even if one of them failed: the supervisor removes the injected content,
+    // so an early return here must never skip the remaining tasks.
+    let _ = stop_tx.send(true);
+    let mut first_error: Option<anyhow::Error> = None;
+    let mut note = |name: &str, result: std::result::Result<(), tokio::task::JoinError>| {
+        if let Err(e) = result {
+            warn!(task = name, error = %e, "task ended abnormally");
+            first_error.get_or_insert_with(|| anyhow::Error::new(e));
+        }
+    };
+    note("supervisor", supervisor.await.map(drop));
+    note("version gate", guard.await.map(drop));
     if let Some(asker) = asker {
         asker.abort();
     }
-    publisher.await?;
-    watcher.await?;
-    sleeper.await?;
-    backuper.await?;
-    downloader.await?;
+    note("publisher", publisher.await.map(drop));
+    note("theme watcher", watcher.await.map(drop));
+    note("sleep tuner", sleeper.await.map(drop));
+    note("auto backup", backuper.await.map(drop));
+    note("downloads", downloader.await.map(drop));
+    if let Some(e) = first_error {
+        return Err(e);
+    }
     info!("shut down");
     Ok(())
+}
+
+/// Name of the single-instance lock shared by the console program and the windowless app, so the
+/// two can never run side by side and fight over the same Steam UI.
+pub const INSTANCE_NAME: &str = "RuSteam.SingleInstance";
+
+/// Completes on a console shutdown event. If the handlers cannot be installed it never completes
+/// (the service keeps running) instead of stopping the service immediately.
+pub async fn shutdown_signal() {
+    if let Err(e) = console_shutdown_signal().await {
+        warn!(error = %e, "could not install the shutdown handlers");
+        std::future::pending::<()>().await;
+    }
 }
 
 /// Ctrl+C; on Windows also Ctrl+Break, closing the console window and system shutdown.
