@@ -97,24 +97,28 @@
     const previousTab = modal ? modal.getAttribute('data-tab') : null;
     closeModal();
     await ensureLang();
+    closeModal();
     modalApp = appId;
     const content = h('div');
     const tabsBar = h('div', { class: 'rs-tabs' });
     const box = h('div', { class: 'rs-box' },
-      h('h1', null, t('gt_title', { id: appId }), h('button', { class: 'rs-x', title: t('gt_close'), onclick: closeModal }, '×')),
+      h('h1', null, t('gt_title', { id: appId }), h('button', { class: 'rs-x', title: t('gt_close'), 'aria-label': t('gt_close'), onclick: closeModal }, '×')),
       tabsBar, content);
-    modal = h('div', { id: 'rusteam-modal' }, box);
+    modal = h('div', { id: 'rusteam-modal', role: 'dialog', 'aria-modal': 'true' }, box);
     modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
     document.body.append(modal);
+    const closeBtn = box.querySelector('.rs-x');
+    if (closeBtn) closeBtn.focus();
 
     const tabs = [['info', 'gt_tab_info', renderInfo], ['saves', 'gt_tab_saves', renderSaves], ['upd', 'gt_tab_update', renderUpdate], ['art', 'gt_tab_art', renderArt]];
     const show = (key) => {
       modal.setAttribute('data-tab', key);
       tabsBar.replaceChildren(...tabs.map(([k, label]) =>
         h('button', { class: 'rs-tab' + (k === key ? ' on' : ''), onclick: () => show(k) }, t(label))));
-      content.replaceChildren(h('div', { class: 'rs-desc' }, t('loading')));
+      const pane = h('div', null, h('div', { class: 'rs-desc' }, t('loading')));
+      content.replaceChildren(pane);
       const render = tabs.find(([k]) => k === key)[2];
-      render(content, appId).catch((e) => content.replaceChildren(h('div', { class: 'rs-err' }, e.message || String(e))));
+      render(pane, appId).catch((e) => pane.replaceChildren(h('div', { class: 'rs-err' }, e.message || String(e))));
     };
     show(previousTab || 'info');
   }
@@ -241,7 +245,9 @@
     const grid = h('div', { class: 'rs-grid' });
     let kind = 'hero';
     const kindBar = h('div', { class: 'rs-row2' });
+    let loadSeq = 0;
     const load = async () => {
+      const mine = ++loadSeq;
       kindBar.replaceChildren(...KIND_KEYS.map(([k, label]) =>
         h('button', { class: 'rs-btn' + (k === kind ? '' : ' sec'), onclick: () => { kind = k; load(); } }, t(label))),
         h('button', { class: 'rs-btn sec', onclick: async () => {
@@ -251,10 +257,14 @@
       grid.replaceChildren(h('div', { class: 'rs-desc' }, t('ar_searching')));
       try {
         const r = await call('sgdb_assets', { app_id: appId, kind });
+        if (mine !== loadSeq) return;
         if (!r.assets.length) { grid.replaceChildren(h('div', { class: 'rs-desc' }, t('ar_none'))); return; }
         grid.replaceChildren(...r.assets.map((a) => {
           const card = h('div', { class: 'rs-art', title: a.style || '' },
             h('img', { src: a.thumb, loading: 'lazy' }), h('span', null, a.width + '×' + a.height));
+          card.setAttribute('role', 'button');
+          card.setAttribute('tabindex', '0');
+          card.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); card.click(); } });
           card.addEventListener('click', async () => {
             say(t('ar_applying'), '');
             try { await call('art_apply', { app_id: appId, kind, url: a.url }); say(t('ar_applied'), 'rs-ok'); }
@@ -262,7 +272,7 @@
           });
           return card;
         }));
-      } catch (e) { grid.replaceChildren(h('div', { class: 'rs-err' }, e.message || String(e))); }
+      } catch (e) { if (mine === loadSeq) grid.replaceChildren(h('div', { class: 'rs-err' }, e.message || String(e))); }
     };
     setKids(root, h('div', { class: 'rs-desc' }, t('ar_pick')), kindBar, msg, grid);
     await load();
