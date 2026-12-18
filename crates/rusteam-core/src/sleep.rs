@@ -448,8 +448,13 @@ mod tests {
         assert!(rig.tuner.calls().contains(&"eco:true".to_string()));
 
         // While the game runs, the cap is re-applied for new processes.
-        sleep(FAST * 6).await;
-        assert!(rig.tuner.count("cap:96") >= 2);
+        timeout(Duration::from_secs(5), async {
+            while rig.tuner.count("cap:96") < 2 {
+                sleep(FAST).await;
+            }
+        })
+        .await
+        .expect("the cap must be re-applied while the game runs");
         assert_eq!(
             rig.shared.ac_calls.load(Ordering::SeqCst),
             1,
