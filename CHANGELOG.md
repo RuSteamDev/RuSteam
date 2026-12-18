@@ -4,6 +4,8 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
 ### Added
 - The RuSteam logo and icon (`assets/`): shown in the README, as the icon of the executables and of the installer window, and in the installer header (now in the logo's violet colors)
 - `rusteam-installer`: a single-file native Rust installer (Install / Repair / Uninstall, per user, no administrator rights) that replaces the Inno Setup installer
