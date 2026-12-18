@@ -41,7 +41,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build packages
         run: powershell -ExecutionPolicy Bypass -File scripts\dist.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rusteam-dist
           if-no-files-found: error
