@@ -641,10 +641,10 @@ pub fn restore_backup(
     let mut written = 0usize;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
-        if entry.is_dir() || entry.name() == MANIFEST_NAME {
+        let name = entry.name()?.into_owned();
+        if entry.is_dir() || name == MANIFEST_NAME {
             continue;
         }
-        let name = entry.name().to_string();
         let Some((index, rel)) = name.split_once('/') else {
             continue;
         };

@@ -33,6 +33,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 ### Security
 - Bridge requests from the page are validated, and U+2028/U+2029 are escaped in embedded scripts
 - SteamGridDB images over 32 megapixels are refused before decoding
+- Updated the `zip` library to 9.7.3, which fixes six published advisories (RuSteam did not use the affected functions)
 
 ## [0.1.0] - 2026-12-17 (first public pre-release)
 
