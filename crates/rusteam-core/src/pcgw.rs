@@ -96,7 +96,7 @@ impl GameInfo {
     pub fn page_url(&self) -> String {
         format!(
             "https://www.pcgamingwiki.com/wiki/{}",
-            self.page.replace(' ', "_")
+            wiki_path_encode(&self.page)
         )
     }
 
@@ -267,7 +267,8 @@ fn clean_note(raw: &str) -> String {
                 i += 2;
                 continue;
             }
-            ('<', _) => in_tag = true,
+            // Only a real tag opener starts a tag; a stray `<` ("FOV < 90") is kept as text.
+            ('<', Some(n)) if n.is_ascii_alphabetic() || n == '/' || n == '!' => in_tag = true,
             ('>', _) if in_tag => {
                 in_tag = false;
                 i += 1;
@@ -301,7 +302,11 @@ fn game_data_paths(wikitext: &str, kind: &str) -> Vec<String> {
         let line_end = tail.find('\n').unwrap_or(tail.len());
         let line = &tail[..line_end];
         from = start + line_end.max(1);
-        let inner = line.trim_start_matches("{{").trim_end_matches("}}");
+        // Strip exactly one outer `{{` / `}}`: a path may end in a nested `{{p|game}}`, and the
+        // line may carry a trailing `\r`.
+        let line = line.trim_end();
+        let inner = line.strip_prefix("{{").unwrap_or(line);
+        let inner = inner.strip_suffix("}}").unwrap_or(inner);
         let fields = split_top_level(inner);
         // fields[0] = "Game data/saves", fields[1] = platform, the rest are paths
         if fields
@@ -373,6 +378,25 @@ fn url_encode(s: &str) -> String {
     out
 }
 
+/// Encodes a page title for the `/wiki/<title>` path: spaces become `_`, and characters that would
+/// end the path (`?`, `#`, `%`, `&`, ...) are percent-encoded. Characters MediaWiki leaves readable stay.
+fn wiki_path_encode(title: &str) -> String {
+    let mut out = String::new();
+    for b in title.replace(' ', "_").bytes() {
+        if b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'-' | b'_' | b'.' | b'~' | b':' | b'/' | b'(' | b')' | b',' | b'!' | b'\''
+            )
+        {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// Steam appid → PCGW page name.
 pub fn lookup_page(
     agent: &ureq::Agent,
@@ -386,6 +410,7 @@ pub fn lookup_page(
     Ok(value
         .pointer("/idlookup/0/title/Page")
         .and_then(Value::as_str)
+        .filter(|page| !page.trim().is_empty())
         .map(String::from))
 }
 
@@ -564,6 +589,69 @@ mod tests {
             ..GameInfo::default()
         };
         assert!(!old.is_fresh(now));
+    }
+
+    #[test]
+    fn path_ending_in_placeholder_and_crlf_lines_are_kept_intact() {
+        let text = "{{Game data/saves|Windows|{{p|game}}}}\r\n{{Game data/saves|Windows|{{p|appdata}}\\X}}\r\n";
+        assert_eq!(
+            game_data_paths(text, "saves"),
+            vec!["{{p|game}}".to_string(), r"{{p|appdata}}\X".to_string()]
+        );
+    }
+
+    #[test]
+    fn stray_angle_bracket_does_not_swallow_notes() {
+        assert_eq!(
+            clean_note("Works if FOV < 90 only"),
+            "Works if FOV < 90 only"
+        );
+        assert_eq!(clean_note("a <b>bold</b> c"), "a bold c");
+    }
+
+    #[test]
+    fn page_url_encodes_special_characters() {
+        let info = GameInfo {
+            page: "What? #1 & 100% (Beta): Part 2".into(),
+            ..GameInfo::default()
+        };
+        assert_eq!(
+            info.page_url(),
+            "https://www.pcgamingwiki.com/wiki/What%3F_%231_%26_100%25_(Beta):_Part_2"
+        );
+    }
+
+    #[test]
+    fn empty_page_name_counts_as_no_page() {
+        let (base, _rx) = serve(vec![(
+            "/a?action=idlookup",
+            200,
+            br#"{"idlookup":[{"title":{"Page":" "}}]}"#.to_vec(),
+        )]);
+        assert!(fetch_game_info(&format!("{base}/a"), 1).unwrap().is_none());
+    }
+
+    #[test]
+    fn unexpected_json_shapes_are_errors_not_panics() {
+        let (base, _rx) = serve(vec![
+            ("/a?action=idlookup", 200, b"[1,2".to_vec()),
+            (
+                "/b?action=idlookup",
+                200,
+                br#"{"idlookup":{"x":1}}"#.to_vec(),
+            ),
+        ]);
+        assert!(matches!(
+            fetch_game_info(&format!("{base}/a"), 1),
+            Err(PcgwError::BadResponse(_))
+        ));
+        assert!(fetch_game_info(&format!("{base}/b"), 1).unwrap().is_none());
+        assert!(parse_video("{{Video\n|fov = \u{e9}\u{4e2d}{{").is_empty());
+        let _ = parse_game_info(
+            "x",
+            "{{Game data/saves|Windows|\u{4e2d}",
+            SystemTime::UNIX_EPOCH,
+        );
     }
 
     #[test]
