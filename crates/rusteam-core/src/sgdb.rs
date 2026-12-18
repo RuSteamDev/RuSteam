@@ -24,6 +24,8 @@ pub const MAX_RESULTS: usize = 30;
 pub const MAX_DOWNLOAD_BYTES: usize = 25 * 1024 * 1024;
 /// Maximum side length of an image to convert (pixels).
 const MAX_DIMENSION: u32 = 8192;
+/// Maximum number of pixels of an image to convert (bounds decoder memory: 32 MP is ~128 MB as RGBA).
+const MAX_PIXELS: u64 = 32 * 1000 * 1000;
 
 #[derive(Debug, Error)]
 pub enum SgdbError {
@@ -35,6 +37,8 @@ pub enum SgdbError {
     BadKey,
     #[error("game not found on SteamGridDB")]
     GameNotFound,
+    #[error("SteamGridDB is rate limiting requests; try again in a minute")]
+    RateLimited,
     #[error(transparent)]
     Net(#[from] NetError),
     #[error("could not understand the SteamGridDB response: {0}")]
@@ -90,6 +94,7 @@ impl Client {
             Ok(body) => body,
             Err(NetError::Status { status: 401 | 403 }) => return Err(SgdbError::Unauthorized),
             Err(NetError::Status { status: 404 }) => return Err(SgdbError::GameNotFound),
+            Err(NetError::Status { status: 429 }) => return Err(SgdbError::RateLimited),
             Err(e) => return Err(e.into()),
         };
         let value: Value =
@@ -140,7 +145,11 @@ impl Client {
         if !net::url_allowed(url, ALLOWED_HOSTS) {
             return Err(NetError::ForbiddenUrl(url.to_string()).into());
         }
-        let bytes = net::get_limited(&self.agent, url, None, MAX_DOWNLOAD_BYTES)?;
+        let bytes = match net::get_limited(&self.agent, url, None, MAX_DOWNLOAD_BYTES) {
+            Ok(bytes) => bytes,
+            Err(NetError::Status { status: 429 }) => return Err(SgdbError::RateLimited),
+            Err(e) => return Err(e.into()),
+        };
         to_png(&bytes)
     }
 }
@@ -170,9 +179,21 @@ fn parse_asset(item: &Value) -> Option<Asset> {
 
 /// Decodes PNG, JPEG and WebP and re-encodes as PNG. Returns an error if the output exceeds `MAX_IMAGE_BYTES`.
 pub fn to_png(bytes: &[u8]) -> Result<Vec<u8>, SgdbError> {
+    let image_err = |e: &dyn std::fmt::Display| SgdbError::Image(e.to_string());
+    // Read only the header first so a decompression bomb is refused before any pixel is allocated.
+    let (width, height) = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| image_err(&e))?
+        .into_dimensions()
+        .map_err(|e| image_err(&e))?;
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(SgdbError::Image(format!(
+            "image dimensions {width}x{height} are not supported"
+        )));
+    }
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|e| SgdbError::Image(e.to_string()))?;
+        .map_err(|e| image_err(&e))?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_DIMENSION);
     limits.max_image_height = Some(MAX_DIMENSION);
@@ -382,6 +403,37 @@ mod tests {
         // Very wide image (limit is 8192).
         let wide = png_bytes(9000, 2);
         assert!(matches!(to_png(&wide), Err(SgdbError::Image(_))));
+    }
+
+    #[test]
+    fn images_with_too_many_pixels_are_rejected_before_decoding() {
+        // 6000x6000 = 36 MP: each side is within MAX_DIMENSION but the pixel count is not.
+        let mut out = Vec::new();
+        image::DynamicImage::ImageLuma8(image::GrayImage::new(6000, 6000))
+            .write_to(&mut Cursor::new(&mut out), image::ImageFormat::Png)
+            .unwrap();
+        assert!(out.len() < 1024 * 1024, "a blank image compresses well");
+        match to_png(&out) {
+            Err(SgdbError::Image(msg)) => assert!(msg.contains("6000x6000"), "{msg}"),
+            other => panic!("expected an image error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rate_limit_and_server_errors_are_reported_clearly() {
+        let (base, _rx) = serve(vec![
+            ("/games/steam/1", 429, b"{}".to_vec()),
+            ("/games/steam/2", 503, b"{}".to_vec()),
+        ]);
+        let c = client(&base);
+        assert!(matches!(
+            c.game_id_for_steam_app(1),
+            Err(SgdbError::RateLimited)
+        ));
+        assert!(matches!(
+            c.game_id_for_steam_app(2),
+            Err(SgdbError::Net(NetError::Status { status: 503 }))
+        ));
     }
 
     #[test]
