@@ -74,7 +74,7 @@ the Steam interface only: a **RUSTEAM** tab in the top bar, themes, and a "game 
 | **RUSTEAM tab and settings panel** inside Steam's top bar | ✅ |
 | **6 interface languages** (English, Türkçe, Русский, Français, Español, Português), switchable instantly in the panel | ✅ |
 | **Potato Mode**: disables animations, blocks autoplay videos, removes blur and shadows for low-end PCs | ✅ |
-| **Themes**: 10 bundled themes (9 palette themes and one CSS example; AMOLED Black, Midnight Purple, Neon, 2004/2010/2013 nostalgia and more), live reload, your own CSS themes | ✅ |
+| **Themes**: 13 bundled themes (12 palette themes and one CSS example; AMOLED Black, Midnight Purple, Neon, 2004/2010/2013 nostalgia and more), live reload, your own CSS themes | ✅ |
 | **Game Tools window** on every library and store game page (technical info, saves, updates, artwork) | ✅ |
 | **SteamGridDB artwork**: search and apply covers, heroes and logos with your own free API key | ✅ |
 | **PCGamingWiki card**: widescreen, 21:9, FOV, 60/120 FPS cap and more | ✅ |
@@ -219,7 +219,7 @@ hue = 186.0
 sat = 1.00
 ```
 
-Bundled themes: `amoled-black`, `midnight-purple`, `neon`, `army-green-2004`, `dark-grey-2010`, `blue-black-2013`, `red-black`, `forest-green`, `sunset` and the CSS example `example-hue-shift`.
+Bundled themes: `amoled-black`, `midnight-purple`, `neon`, `army-green-2004`, `dark-grey-2010`, `blue-black-2013`, `red-black`, `forest-green`, `sunset`, `arctic-teal`, `crimson-dusk`, `desert-sand` and the CSS example `example-hue-shift`.
 Select one under **RUSTEAM → Themes**. Your own themes go in `themes\<name>\` next to `config.toml` (`%APPDATA%\rusteam\RuSteam\config\themes` for the installed version):
 
 ```text
