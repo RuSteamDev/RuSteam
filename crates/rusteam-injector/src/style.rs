@@ -26,6 +26,14 @@ pub struct TargetReport {
     pub outcome: Result<bool, CdpError>,
 }
 
+/// JSON string literal, additionally escaping U+2028/U+2029 so the text is a valid
+/// string literal for any JS engine, not only ES2019+.
+pub(crate) fn js_string_literal(text: &str) -> String {
+    let json = serde_json::to_string(text).expect("a string is always serializable");
+    json.replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+
 /// JS arrow function that adds the CSS (or updates the existing one).
 pub(crate) fn apply_function(css: &str) -> Result<String, CdpError> {
     if css.len() > MAX_CSS_BYTES {
@@ -36,7 +44,7 @@ pub(crate) fn apply_function(css: &str) -> Result<String, CdpError> {
     }
     // A JSON string is a valid JS string literal; the CSS content cannot escape into code.
     let id = serde_json::to_string(STYLE_ID)?;
-    let css = serde_json::to_string(css)?;
+    let css = js_string_literal(css);
     Ok(format!(
         "() => {{ \
            let s = document.getElementById({id}); \
@@ -153,6 +161,13 @@ mod tests {
         let inner = &literal[1..literal.len() - 1];
         assert!(!inner.contains('\n'));
         assert!(!inner.replace("\\\"", "").contains('"'));
+    }
+
+    #[test]
+    fn line_separators_are_escaped() {
+        let script = apply_script("a{content:'\u{2028}\u{2029}'}").unwrap();
+        assert!(!script.contains('\u{2028}') && !script.contains('\u{2029}'));
+        assert!(script.contains("\\u2028") && script.contains("\\u2029"));
     }
 
     #[test]

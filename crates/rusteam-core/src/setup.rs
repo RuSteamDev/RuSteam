@@ -103,6 +103,11 @@ pub fn ensure_ready(
     port: u16,
     can_autostart: bool,
 ) -> Outcome {
+    // A corrupt state.toml must not block startup: keep it as .bak and continue with defaults
+    // (the debug flag is then treated as foreign, so RuSteam will never delete it).
+    if let Err(e) = State::load_or_recover(state_path) {
+        warn!(error = %e, "could not read state.toml");
+    }
     let outcome = ensure_debug_ready(host, steam, state_path, port);
     if outcome != Outcome::Ready {
         return outcome;
@@ -180,7 +185,14 @@ fn ensure_debug_ready(
 }
 
 fn ask_autostart_once(host: &dyn Host, state_path: &Path) {
-    let mut state = State::load(state_path).unwrap_or_default();
+    let mut state = match State::load_or_recover(state_path) {
+        Ok(state) => state,
+        Err(e) => {
+            // Saving now would overwrite a file we could not read; ask again next time.
+            warn!(error = %e, "could not read state.toml; skipping the autostart question");
+            return;
+        }
+    };
     if state.autostart_asked {
         return;
     }
@@ -388,5 +400,23 @@ mod tests {
         host.probe.set(PortProbe::Steam);
         ensure_ready(&host, &steam, &state, 8080, false);
         assert!(!State::load(&state).unwrap_or_default().autostart_asked);
+    }
+
+    #[test]
+    fn corrupt_state_is_backed_up_and_does_not_block_setup() {
+        let (_dir, steam, state) = fake_steam();
+        std::fs::write(steam.debug_flag_path(), b"").unwrap();
+        std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+        std::fs::write(&state, "owned_debug_flag = [").unwrap();
+        let host = FakeHost::new(&[false]);
+        host.probe.set(PortProbe::Steam);
+        let out = ensure_ready(&host, &steam, &state, 8080, true);
+        assert_eq!(out, Outcome::Ready);
+        let mut bak = state.as_os_str().to_owned();
+        bak.push(".bak");
+        assert_eq!(
+            std::fs::read_to_string(bak).unwrap(),
+            "owned_debug_flag = ["
+        );
     }
 }

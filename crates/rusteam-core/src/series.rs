@@ -14,6 +14,8 @@ pub const PREFIX: &str = "Series: ";
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Game {
     pub id: u32,
+    /// Steam may report no display name; such a game is only matched by franchise.
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub franchises: Vec<String>,
@@ -92,11 +94,14 @@ pub fn group(games: &[Game], min_apps: usize) -> Vec<Group> {
             if franchise.is_empty() {
                 continue;
             }
-            by_franchise
+            let members = &mut by_franchise
                 .entry(key_of(&franchise))
                 .or_insert_with(|| (franchise.clone(), Vec::new()))
-                .1
-                .push(i);
+                .1;
+            // A franchise listed twice for one game ("Portal" and "portal") counts once.
+            if members.last() != Some(&i) {
+                members.push(i);
+            }
         }
     }
     let mut candidates: Vec<(String, Vec<usize>)> = by_franchise.into_values().collect();
@@ -337,6 +342,32 @@ mod tests {
         let groups = group(&games, 2);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].name, "Total War");
+    }
+
+    #[test]
+    fn a_franchise_repeated_for_one_game_does_not_make_a_group() {
+        let games = vec![
+            game(1, "Solo", &["Portal", "portal", " Portal "]),
+            game(2, "Other", &[]),
+        ];
+        assert!(group(&games, 2).is_empty());
+        let games = vec![
+            game(1, "A", &["Portal", "PORTAL"]),
+            game(2, "B", &["Portal"]),
+        ];
+        let groups = group(&games, 2);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].apps, vec![1, 2]);
+    }
+
+    #[test]
+    fn games_without_a_name_are_tolerated() {
+        let games: Vec<Game> = serde_json::from_str(
+            r#"[{"id":1,"franchises":["X"]},{"id":2,"name":"B","franchises":["X"]}]"#,
+        )
+        .unwrap();
+        let groups = group(&games, 2);
+        assert_eq!(groups[0].apps.len(), 2);
     }
 
     #[test]

@@ -104,12 +104,13 @@ impl App {
 
     /// The user agreed to try this Steam build: it is added to `allowed_builds` and saved.
     pub fn allow_build(&self, build: u64) -> Result<(), String> {
-        let mut config = self.config();
-        if !config.compat.allowed_builds.contains(&build) {
-            config.compat.allowed_builds.push(build);
-        }
-        self.save(&config)?;
-        self.compat_tx.send_replace(config.compat.clone());
+        let compat = self.update_config(|config| {
+            if !config.compat.allowed_builds.contains(&build) {
+                config.compat.allowed_builds.push(build);
+            }
+            Ok(config.compat.clone())
+        })?;
+        self.compat_tx.send_replace(compat);
         Ok(())
     }
 
@@ -142,6 +143,21 @@ impl App {
 
     fn save(&self, config: &Config) -> Result<(), String> {
         config.save(&self.config_path).map_err(|e| e.to_string())
+    }
+
+    /// Applies `change` to a copy of the config and keeps it only if it was saved: a failed
+    /// write must not leave the in-memory settings out of step with `config.toml` (the next
+    /// successful save would otherwise persist a change the UI was told had failed).
+    pub(crate) fn update_config<R>(
+        &self,
+        change: impl FnOnce(&mut Config) -> Result<R, String>,
+    ) -> Result<R, String> {
+        let mut guard = self.config();
+        let mut updated = guard.clone();
+        let result = change(&mut updated)?;
+        self.save(&updated)?;
+        *guard = updated;
+        Ok(result)
     }
 
     /// Handles a command coming from the UI.
@@ -226,9 +242,10 @@ impl App {
         if !crate::config::SUPPORTED_LANGUAGES.contains(&code) {
             return Err(format!("unsupported language: {code}"));
         }
-        let mut config = self.config();
-        config.ui.language = code.to_string();
-        self.save(&config)?;
+        self.update_config(|config| {
+            config.ui.language = code.to_string();
+            Ok(())
+        })?;
         Ok(json!({ "language": code }))
     }
 
@@ -240,25 +257,26 @@ impl App {
         }
         let Args { key, value } = serde_json::from_value(args).map_err(|e| e.to_string())?;
 
-        let mut config = self.config();
-        match key.as_str() {
-            "potato_mode" => config.performance.potato_mode = value,
-            "disable_animations" => config.performance.disable_animations = value,
-            "block_background_video" => config.performance.block_background_video = value,
-            "idle_only" => config.downloads.idle_only = value,
-            "backup_auto" => {
-                if value && config.backup.dir.is_none() {
-                    return Err("set the backup folder first".to_string());
+        let performance = self.update_config(|config| {
+            match key.as_str() {
+                "potato_mode" => config.performance.potato_mode = value,
+                "disable_animations" => config.performance.disable_animations = value,
+                "block_background_video" => config.performance.block_background_video = value,
+                "idle_only" => config.downloads.idle_only = value,
+                "backup_auto" => {
+                    if value && config.backup.dir.is_none() {
+                        return Err("set the backup folder first".to_string());
+                    }
+                    config.backup.auto = value;
                 }
-                config.backup.auto = value;
+                "disable_gpu_compositing" => config.launch.disable_gpu_compositing = value,
+                "sleep_mode" => config.performance.sleep_mode = value,
+                "trim_when_hidden" => config.performance.trim_when_hidden = value,
+                other => return Err(format!("unknown setting: {other}")),
             }
-            "disable_gpu_compositing" => config.launch.disable_gpu_compositing = value,
-            "sleep_mode" => config.performance.sleep_mode = value,
-            "trim_when_hidden" => config.performance.trim_when_hidden = value,
-            other => return Err(format!("unknown setting: {other}")),
-        }
-        self.save(&config)?;
-        self.perf_tx.send_replace(config.performance.clone());
+            Ok(config.performance.clone())
+        })?;
+        self.perf_tx.send_replace(performance);
         Ok(json!({ "key": key, "value": value }))
     }
 
@@ -288,9 +306,10 @@ impl App {
             // Validate before selecting: an invalid theme must not corrupt the setting.
             theme::load(&self.themes_dir, name).map_err(|e| e.to_string())?;
         }
-        let mut config = self.config();
-        config.theme.active = name.clone();
-        self.save(&config)?;
+        self.update_config(|config| {
+            config.theme.active = name.clone();
+            Ok(())
+        })?;
         self.active_tx.send_replace(name.clone());
         Ok(json!({ "active": name }))
     }
@@ -386,6 +405,72 @@ mod tests {
         assert_eq!(rx.borrow().allowed_builds, vec![42]);
         let saved = Config::load_or_create(&app.config_path).unwrap();
         assert_eq!(saved.compat.allowed_builds, vec![42]);
+    }
+
+    /// Makes saving fail: the temporary file name is taken by a directory.
+    fn break_saving(app: &App) {
+        std::fs::create_dir_all(app.config_path.with_extension("toml.tmp")).unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_save_leaves_memory_and_channels_unchanged() {
+        let (_dir, app) = app_with(Config::default());
+        let mut perf = app.perf_receiver();
+        let mut active = app.active_theme_receiver();
+        let mut compat = app.compat_receiver();
+        perf.borrow_and_update();
+        active.borrow_and_update();
+        compat.borrow_and_update();
+        let themes = app.themes_dir.join("good");
+        std::fs::create_dir_all(&themes).unwrap();
+        std::fs::write(themes.join("theme.css"), "a{}").unwrap();
+        break_saving(&app);
+
+        assert!(app
+            .dispatch(
+                "set_setting",
+                json!({ "key": "potato_mode", "value": true })
+            )
+            .await
+            .is_err());
+        assert!(app
+            .dispatch("set_theme", json!({ "name": "good" }))
+            .await
+            .is_err());
+        assert!(app
+            .dispatch("set_language", json!({ "code": "tr" }))
+            .await
+            .is_err());
+        assert!(app.allow_build(7).is_err());
+
+        let config = app.config().clone();
+        assert!(!config.performance.potato_mode);
+        assert_eq!(config.theme.active, None);
+        assert!(config.compat.allowed_builds.is_empty());
+        assert_eq!(config.ui, Config::default().ui);
+        assert!(!perf.has_changed().unwrap());
+        assert!(!active.has_changed().unwrap());
+        assert!(!compat.has_changed().unwrap());
+    }
+
+    #[tokio::test]
+    async fn backup_auto_needs_a_backup_folder_and_language_is_validated() {
+        let (_dir, app) = app_with(Config::default());
+        let err = app
+            .dispatch(
+                "set_setting",
+                json!({ "key": "backup_auto", "value": true }),
+            )
+            .await
+            .unwrap_err();
+        assert!(err.contains("backup folder"));
+        for args in [json!({ "code": "xx" }), json!({}), json!({ "code": 5 })] {
+            assert!(app.dispatch("set_language", args).await.is_err());
+        }
+        app.dispatch("set_language", json!({ "code": "tr" }))
+            .await
+            .unwrap();
+        assert_eq!(app.settings()["language"], json!("tr"));
     }
 
     #[tokio::test]

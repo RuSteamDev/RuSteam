@@ -1,0 +1,13 @@
+name = "Arctic Teal"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "Cold blue-green slate background with a bright glacier-teal accent."
+
+[palette.surface]
+hue = 192.0
+sat = 0.26
+light_scale = 0.9
+
+[palette.accent]
+hue = 174.0
+sat = 0.75

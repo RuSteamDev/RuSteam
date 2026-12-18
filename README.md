@@ -74,7 +74,7 @@ the Steam interface only: a **RUSTEAM** tab in the top bar, themes, and a "game 
 | **RUSTEAM tab and settings panel** inside Steam's top bar | ✅ |
 | **6 interface languages** (English, Türkçe, Русский, Français, Español, Português), switchable instantly in the panel | ✅ |
 | **Potato Mode**: disables animations, blocks autoplay videos, removes blur and shadows for low-end PCs | ✅ |
-| **Themes**: 10 bundled palette themes (AMOLED Black, Midnight Purple, Neon, 2004/2010/2013 nostalgia and more), live reload, your own CSS themes | ✅ |
+| **Themes**: 13 bundled themes (12 palette themes and one CSS example; AMOLED Black, Midnight Purple, Neon, 2004/2010/2013 nostalgia and more), live reload, your own CSS themes | ✅ |
 | **Game Tools window** on every library and store game page (technical info, saves, updates, artwork) | ✅ |
 | **SteamGridDB artwork**: search and apply covers, heroes and logos with your own free API key | ✅ |
 | **PCGamingWiki card**: widescreen, 21:9, FOV, 60/120 FPS cap and more | ✅ |
@@ -97,7 +97,7 @@ Download the latest files from the [Releases page](https://github.com/RuSteamDev
 | Package | For whom |
 | :-- | :-- |
 | **`RuSteam-<version>-setup.exe`** | Most users. Installs per user (no administrator rights), offers a **"Start RuSteam with Windows"** checkbox and an optional desktop shortcut. The installer speaks the same six languages. |
-| **`RuSteam-<version>-portable.zip`** | No installation. Extract anywhere and run `rusteam.exe`. A `portable.flag` file keeps `config.toml`, `themes\` and the log **next to the exe**; nothing is written to `%APPDATA%`. |
+| **`RuSteam-<version>-portable.zip`** | No installation. Extract anywhere and run `rusteam.exe`. A `portable.flag` file (or a `config.toml`) next to the exe keeps `config.toml`, `themes\` and the log **next to the exe**; nothing is written to `%APPDATA%`. |
 
 Verify downloads against `SHA256SUMS.txt`.
 
@@ -109,7 +109,7 @@ Verify downloads against `SHA256SUMS.txt`.
 
 Then open Steam: a **RUSTEAM** tab appears next to LIBRARY and COMMUNITY.
 
-**Antivirus warnings.** RuSteam is not code-signed yet (see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)), and it does things security software finds suspicious (it can start with Windows, talks to Steam's debug port and edits Steam's interface). Microsoft Defender's machine-learning heuristics may therefore occasionally flag usteam.exe (for example as `Behavior:Win32/Persistence.A!ml`) even though it is a false positive. The source is fully open, you can build it yourself (see [Building from source](#building-from-source)) and compare checksums. If Defender blocks a download, you can report it as a false positive at <https://www.microsoft.com/wdsi/filesubmission>.
+**Antivirus warnings.** RuSteam is not code-signed yet (see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)), and it does things security software finds suspicious (it can start with Windows, talks to Steam's debug port and edits Steam's interface). Microsoft Defender's machine-learning heuristics may therefore occasionally flag rusteam.exe (for example as `Behavior:Win32/Persistence.A!ml`) even though it is a false positive. The source is fully open, you can build it yourself (see [Building from source](#building-from-source)) and compare checksums. If Defender blocks a download, you can report it as a false positive at <https://www.microsoft.com/wdsi/filesubmission>.
 
 ---
 
@@ -219,7 +219,7 @@ hue = 186.0
 sat = 1.00
 ```
 
-Bundled themes: `amoled-black`, `midnight-purple`, `neon`, `army-green-2004`, `dark-grey-2010`, `blue-black-2013`, `red-black`, `forest-green`, `sunset` and the CSS example `example-hue-shift`.
+Bundled themes: `amoled-black`, `midnight-purple`, `neon`, `army-green-2004`, `dark-grey-2010`, `blue-black-2013`, `red-black`, `forest-green`, `sunset`, `arctic-teal`, `crimson-dusk`, `desert-sand` and the CSS example `example-hue-shift`.
 Select one under **RUSTEAM → Themes**. Your own themes go in `themes\<name>\` next to `config.toml` (`%APPDATA%\rusteam\RuSteam\config\themes` for the installed version):
 
 ```text
@@ -302,11 +302,12 @@ apps = []                         # frozen games (managed from the panel)
 | *(none)* | Run the service in the console (applies the theme, stays connected, reverts on Ctrl+C). |
 | `status` | Show Steam folder, version, compatibility, flag file and port state. |
 | `flag enable` / `flag disable` | Create / remove the debug flag file (only removes a flag RuSteam created). |
-| `inject [FILE]` / `uninject` | One-off CSS injection and removal of everything RuSteam injected. |
+| `inject [FILE]` / `uninject` | One-off CSS injection (without `FILE`, a test stylesheet that rotates colors) and removal of the CSS RuSteam injected. |
 | `themes` | List themes. |
 | `art set APPID KIND FILE` / `art clear APPID KIND` | Set or reset custom artwork (`portrait`, `hero`, `logo`, `landscape`; PNG or JPEG up to 16 MiB). |
 | `anticheat APPID` | Show the anti-cheat status RuSteam sees for a game. |
 | `cleanup` | Undo everything RuSteam changed (used by the uninstaller). |
+| `help` | Show the command list. |
 
 ---
 
@@ -352,7 +353,7 @@ RuSteam/
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Please make sure `fmt`, `clippy` and `test` pass, explain what your change does and why, and keep these rules:
+Bug reports, ideas and pull requests are welcome; see [`CONTRIBUTING.md`](CONTRIBUTING.md). Please make sure `fmt`, `clippy` and `test` pass, explain what your change does and why, and keep these rules:
 local components are pure Rust; anything that writes to a real Steam install must be explicit and reversible; never delete files RuSteam did not create; when in doubt, default to off.
 To add a language, add a block to `crates/rusteam-injector/assets/i18n.js` with the same keys as `en`.
 

@@ -38,6 +38,7 @@ const SNAPSHOT_MAX_DEPTH: usize = 4;
 
 const RELOAD_POLL: Duration = Duration::from_millis(500);
 const RELOAD_SETTLE: Duration = Duration::from_millis(150);
+const MAX_RELOAD_RETRIES: u8 = 10;
 
 /// Themes live under `themes/`, in the same folder as `config.toml`.
 pub fn themes_dir(config_path: &Path) -> PathBuf {
@@ -389,10 +390,14 @@ async fn watch_active_with(
 
     loop {
         let name = active.borrow_and_update().clone();
-        publish_theme(&themes_dir, name.as_deref(), &tx);
-        let dir = name.as_ref().map(|n| themes_dir.join(n));
+        let outcome = publish_theme(&themes_dir, name.as_deref(), &tx);
+        let dir = name.as_deref().and_then(|n| watch_dir(&themes_dir, n));
         let mut last = dir.as_deref().map(snapshot);
         let mut active_fixed = false;
+        // A transient read error (e.g. an editor still holding the file) is retried a few times
+        // even if the files do not change again.
+        let mut retry = outcome == Publish::Retry;
+        let mut retries = 0u8;
 
         loop {
             tokio::select! {
@@ -411,24 +416,43 @@ async fn watch_active_with(
                 continue;
             };
             if snapshot(dir) == *previous {
-                continue;
+                if !retry {
+                    continue;
+                }
+            } else {
+                retries = 0;
             }
             // Editors may write a file in pieces; wait for it to settle.
             sleep(settle).await;
             last = Some(snapshot(dir));
-            publish_theme(&themes_dir, name.as_deref(), &tx);
+            let outcome = publish_theme(&themes_dir, name.as_deref(), &tx);
+            retry = outcome == Publish::Retry && retries < MAX_RELOAD_RETRIES;
+            retries = retries.saturating_add(1);
         }
     }
+}
+
+/// The folder to watch for `name`. A name that fails validation (it comes from the config) is not
+/// watched: joining something like `..` would make the watcher scan arbitrary directories.
+fn watch_dir(themes_dir: &Path, name: &str) -> Option<PathBuf> {
+    validate_name(name).ok().map(|_| themes_dir.join(name))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Publish {
+    Done,
+    /// Loading failed with an I/O error that may be temporary.
+    Retry,
 }
 
 fn publish_theme(
     themes_dir: &Path,
     name: Option<&str>,
     tx: &watch::Sender<Option<Arc<ThemeContent>>>,
-) {
+) -> Publish {
     let Some(name) = name else {
         tx.send_if_modified(|current| current.take().is_some());
-        return;
+        return Publish::Done;
     };
     match load(themes_dir, name) {
         Ok(theme) => {
@@ -443,12 +467,19 @@ fn publish_theme(
             if changed {
                 info!(theme = %name, bytes = theme.css.len(), "theme loaded");
             }
+            Publish::Done
         }
         Err(e) => {
-            warn!(theme = %name, error = %e, "failed to load theme; keeping the previous version")
+            warn!(theme = %name, error = %e, "failed to load theme; keeping the previous version");
+            if matches!(e, ThemeError::Io { .. }) {
+                Publish::Retry
+            } else {
+                Publish::Done
+            }
         }
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -786,6 +817,57 @@ mod tests {
             .expect("removal should be published")
             .unwrap();
         assert_eq!(*rx.borrow(), None);
+
+        stop_tx.send(true).unwrap();
+        timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[test]
+    fn watch_dir_rejects_unsafe_names() {
+        let base = Path::new("themes");
+        assert_eq!(watch_dir(base, "ok"), Some(base.join("ok")));
+        for bad in ["..", "../..", "a/b", "a\\b", "", ".hidden"] {
+            assert_eq!(watch_dir(base, bad), None, "{bad}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn watch_active_retries_when_the_file_is_temporarily_locked() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (_tmp, dir) = themes();
+        write(&dir, "t/theme.css", "a{}");
+        // Hold the file exclusively (no sharing), like an editor or antivirus scan would.
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(dir.join("t/theme.css"))
+            .unwrap();
+        let (_active_tx, active_rx) = watch::channel(Some("t".to_string()));
+        let (tx, mut rx) = watch::channel::<Option<Arc<ThemeContent>>>(None);
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let task = tokio::spawn(watch_active_with(
+            dir.clone(),
+            active_rx,
+            tx,
+            true,
+            stop_rx,
+            Duration::from_millis(20),
+            Duration::from_millis(20),
+        ));
+
+        sleep(Duration::from_millis(150)).await;
+        assert!(css_now(&rx).is_none(), "locked file cannot be loaded yet");
+        // Release the lock without changing the file: only the retry can pick it up.
+        drop(lock);
+        timeout(Duration::from_secs(5), rx.changed())
+            .await
+            .expect("the reload should be retried after the lock is released")
+            .unwrap();
+        assert_eq!(css_now(&rx).as_deref(), Some("a{}\n"));
 
         stop_tx.send(true).unwrap();
         timeout(Duration::from_secs(5), task)

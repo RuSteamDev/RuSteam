@@ -151,7 +151,12 @@
     let leaf = tab;
     while (leaf.firstElementChild) leaf = leaf.firstElementChild;
     leaf.textContent = 'RUSTEAM';
+    tab.setAttribute('role', 'button');
+    tab.setAttribute('tabindex', '0');
     tab.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); toggle(); }, true);
+    tab.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); toggle(); }
+    }, true);
     last.after(tab);
   };
 
@@ -431,7 +436,10 @@
     document.body.append(panel);
     positionPanel();
     await renderPanel();
-    if (open) pollTimer = setInterval(refreshMemory, 3000);
+    if (open) {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(refreshMemory, 3000);
+    }
   };
 
   const closePanel = () => {
@@ -470,13 +478,19 @@
   let style = null;
   let observer = null;
   let booted = false;
-  const onKey = (e) => { if (e.key === 'Escape') closePanel(); };
+  let destroyed = false;
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    if (modal) { closeModal(); return; }
+    closePanel();
+  };
   const onNavClick = (e) => { if (open && tab && !tab.contains(e.target) && nav && nav.contains(e.target)) closePanel(); };
 
   const schedule = () => {
     if (rafPending) return;
     rafPending = true;
-    requestAnimationFrame(() => { rafPending = false; ensureTab(); positionPanel(); });
+    /* A frame requested just before destroy() must not add the tab again. */
+    requestAnimationFrame(() => { rafPending = false; if (destroyed) return; ensureTab(); positionPanel(); });
   };
 
   const loadLanguageWithRetry = (attempt) => {
@@ -515,6 +529,7 @@
   }
 
   ui.destroy = () => {
+    destroyed = true;
     closePanel();
     stopGameTools();
     if (finishTimer) { clearInterval(finishTimer); finishTimer = null; }

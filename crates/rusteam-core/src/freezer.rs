@@ -13,7 +13,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::anticheat;
+use crate::anticheat::{self, AcStatus};
 use crate::steam::SteamInstall;
 
 /// The game's `appmanifest_<id>.acf` file (in whichever library folder it lives).
@@ -63,6 +63,8 @@ pub fn enforce(steam: &SteamInstall, apps: &[u32]) -> usize {
 pub enum Refusal {
     NotInstalled,
     AntiCheat(Vec<String>),
+    /// The anti-cheat check could not decide (e.g. the game folder could not be read).
+    Unverified(&'static str),
 }
 
 impl std::fmt::Display for Refusal {
@@ -74,20 +76,32 @@ impl std::fmt::Display for Refusal {
                 "anti-cheat detected ({}); not frozen, because a version mismatch would break online play",
                 kinds.join(", ")
             ),
+            Self::Unverified(reason) => write!(
+                f,
+                "could not check the game for anti-cheat ({reason}); not frozen, to stay on the safe side"
+            ),
         }
     }
 }
 
 /// Safety check before freezing. On success, returns the `appmanifest` path.
 pub fn check_freezable(steam: &SteamInstall, app_id: u32) -> Result<PathBuf, Refusal> {
+    check_freezable_with(steam, app_id, anticheat::running_processes())
+}
+
+fn check_freezable_with(
+    steam: &SteamInstall,
+    app_id: u32,
+    processes: Vec<anticheat::Kind>,
+) -> Result<PathBuf, Refusal> {
     let path = manifest_path(steam, app_id).ok_or(Refusal::NotInstalled)?;
-    let status = anticheat::check_local(steam, app_id);
-    if !status.allows_intervention() {
-        return Err(Refusal::AntiCheat(
-            status.kinds().iter().map(ToString::to_string).collect(),
-        ));
+    match anticheat::check_local_with(steam, app_id, processes) {
+        AcStatus::NoneFound => Ok(path),
+        AcStatus::Detected(kinds) => Err(Refusal::AntiCheat(
+            kinds.iter().map(ToString::to_string).collect(),
+        )),
+        AcStatus::Unknown(reason) => Err(Refusal::Unverified(reason)),
     }
-    Ok(path)
 }
 
 #[cfg(test)]
@@ -148,10 +162,13 @@ mod tests {
     #[test]
     fn refuses_uninstalled_and_anticheat_games() {
         let (_tmp, steam, _) = fake_steam();
-        assert_eq!(check_freezable(&steam, 1), Err(Refusal::NotInstalled));
+        assert_eq!(
+            check_freezable_with(&steam, 1, vec![]),
+            Err(Refusal::NotInstalled)
+        );
 
         install(&steam, 20, "Plain");
-        assert!(check_freezable(&steam, 20).is_ok());
+        assert!(check_freezable_with(&steam, 20, vec![]).is_ok());
 
         install(&steam, 30, "EacGame");
         let game = steam
@@ -167,8 +184,28 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            check_freezable(&steam, 30),
+            check_freezable_with(&steam, 30, vec![]),
             Err(Refusal::AntiCheat(_))
         ));
+    }
+
+    #[test]
+    fn refuses_while_an_anticheat_process_is_running() {
+        let (_tmp, steam, _) = fake_steam();
+        install(&steam, 20, "Plain");
+        assert_eq!(
+            check_freezable_with(&steam, 20, vec![anticheat::Kind::Vanguard]),
+            Err(Refusal::AntiCheat(vec!["Vanguard".into()]))
+        );
+    }
+
+    #[test]
+    fn an_undecided_check_is_not_reported_as_anticheat() {
+        let (_tmp, steam, _) = fake_steam();
+        install(&steam, 20, "Gone");
+        fs::remove_dir(steam.root().join("steamapps").join("common").join("Gone")).unwrap();
+        let refusal = check_freezable_with(&steam, 20, vec![]).unwrap_err();
+        assert!(matches!(refusal, Refusal::Unverified(_)), "{refusal:?}");
+        assert!(!refusal.to_string().contains("detected"), "{refusal}");
     }
 }

@@ -2,6 +2,39 @@
 
 This project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Three palette themes: `arctic-teal`, `crimson-dusk` and `desert-sand`
+- Keyboard access in the Steam UI: the RUSTEAM tab and artwork cards can be focused and activated, Escape closes the game tools window first
+- `CONTRIBUTING.md`, issue templates, a pull request template and Dependabot
+- The log file is also rotated while RuSteam is running
+
+### Changed
+- Releases are only published after formatting, lint and tests pass
+- `rusteam-core` refuses to start while RuSteam is already running
+- A game folder that cannot be scanned completely counts as "unknown" for anti-cheat, so the game is left alone
+- Auto-backup waits for two consecutive "no game" readings before it treats a game as closed
+
+### Fixed
+- Saves: a restore stops if the safety backup cannot be taken, files are replaced whole or not at all, keeping 0 backups no longer deletes the new one, and unsafe file names in a backup are skipped
+- Process tuning: the process behind a PID is verified before it is changed, and limits that could not be restored are retried
+- Debug flag: ownership is recognised regardless of path case and slash style, and a record for another Steam folder is kept
+- A corrupt `state.toml` no longer blocks startup (it is kept as `state.toml.bak`); a UTF-8 BOM in `config.toml` or `state.toml` is ignored
+- Settings that could not be saved no longer stay active in memory
+- Shutdown: all Steam windows are restored together, every task is finished even if one fails, and no RUSTEAM tab is left behind
+- Game tools: a late reply no longer replaces the selected tab, and a double click opens one window
+- Downloads are no longer paused forever when the idle time cannot be read
+- Themes reload after a temporary read error; a theme name outside the themes folder is ignored
+- PCGamingWiki: save paths ending in a placeholder, links for titles with special characters, and notes containing `<`
+- Series: a franchise listed twice for one game no longer creates a group
+- Steam connection: invalid or oversized HTTP replies are rejected instead of waiting for a timeout
+
+### Security
+- Bridge requests from the page are validated, and U+2028/U+2029 are escaped in embedded scripts
+- SteamGridDB images over 32 megapixels are refused before decoding
+- Updated the `zip` library to 9.7.3, which fixes six published advisories (RuSteam did not use the affected functions)
+
 ## [0.1.0] - 2026-12-17 (first public pre-release)
 
 ### Added
