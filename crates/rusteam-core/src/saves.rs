@@ -488,7 +488,8 @@ pub fn create_backup(
         return Err(e);
     }
     fs::rename(&tmp_path, &final_path).map_err(io_err(&final_path))?;
-    prune(app_id, dest_dir, keep);
+    // Never prune the backup that was just written (`keep == 0` would otherwise delete it).
+    prune(app_id, dest_dir, keep.max(1));
     Ok(final_path)
 }
 
@@ -534,10 +535,53 @@ pub struct RestoreReport {
     pub safety_backup: Option<PathBuf>,
 }
 
+/// Windows device names that must never be created as files (`NUL`, `COM1`, ...).
+fn is_reserved_name(component: &str) -> bool {
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"].iter().any(|p| {
+        stem.strip_prefix(p)
+            .is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
+    })
+}
+
 fn safe_relative(name: &str) -> Option<PathBuf> {
     let path = PathBuf::from(name);
-    let ok = path.components().all(|c| matches!(c, Component::Normal(_)));
+    // `:` would address an NTFS alternate data stream; device names would write to a device.
+    let ok = path.components().all(|c| match c {
+        Component::Normal(part) => {
+            let part = part.to_string_lossy();
+            !part.contains(':') && !is_reserved_name(&part)
+        }
+        _ => false,
+    });
     (ok && !name.is_empty()).then_some(path)
+}
+
+/// Writes `entry` to `destination` through a temporary sibling file, so a failure halfway (corrupt
+/// zip, full disk) never leaves a truncated save behind.
+fn write_atomically(entry: &mut impl Read, destination: &Path) -> Result<(), SaveError> {
+    let mut tmp_name = destination.file_name().unwrap_or_default().to_os_string();
+    tmp_name.push(".rusteam-tmp");
+    let tmp = destination.with_file_name(tmp_name);
+    let result = (|| {
+        let mut out = File::create(&tmp).map_err(io_err(&tmp))?;
+        io::copy(entry, &mut out).map_err(io_err(&tmp))?;
+        out.flush().map_err(io_err(&tmp))?;
+        drop(out);
+        fs::rename(&tmp, destination).map_err(io_err(destination))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// Restores the backup to the `current` locations, **as computed right now**. No file is deleted.
@@ -577,10 +621,21 @@ pub fn restore_backup(
     }
 
     // Safety backup first.
-    let safety = if current.is_empty() {
+    // If it cannot be taken, abort: overwriting saves without a way back risks losing them. Only
+    // "there is nothing to snapshot" (a fresh install) is fine.
+    let existing: Vec<Location> = current
+        .iter()
+        .filter(|l| l.path.exists())
+        .cloned()
+        .collect();
+    let safety = if existing.is_empty() {
         None
     } else {
-        create_backup(app_id, current, &dest_dir.join("pre-restore"), now, 5).ok()
+        match create_backup(app_id, &existing, &dest_dir.join("pre-restore"), now, 5) {
+            Ok(path) => Some(path),
+            Err(SaveError::NothingToBackup) => None,
+            Err(e) => return Err(e),
+        }
     };
 
     let mut written = 0usize;
@@ -618,8 +673,7 @@ pub fn restore_backup(
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent).map_err(io_err(parent))?;
         }
-        let mut out = File::create(&destination).map_err(io_err(&destination))?;
-        io::copy(&mut entry, &mut out).map_err(io_err(&destination))?;
+        write_atomically(&mut entry, &destination)?;
         written += 1;
     }
     Ok(RestoreReport {
@@ -949,6 +1003,113 @@ mod tests {
             assert!(!tmp.path().join(outside).exists(), "{outside}");
             assert!(!saves.join(outside).exists(), "{outside}");
         }
+    }
+
+    #[test]
+    fn keep_zero_never_deletes_the_new_backup() {
+        let (_tmp, dest, locs) = backup_dir_and_saves();
+        let zip = create_backup(7, &locs, &dest, SystemTime::now(), 0).unwrap();
+        assert!(zip.is_file());
+    }
+
+    #[test]
+    fn restore_aborts_when_the_safety_backup_cannot_be_taken() {
+        let (tmp, dest, locs) = backup_dir_and_saves();
+        let zip = create_backup(9, &locs, &dest, SystemTime::now(), 3).unwrap();
+        fs::write(tmp.path().join("saves/slot1.sav"), "CURRENT").unwrap();
+        // A plain file where the pre-restore folder should be makes the snapshot fail.
+        fs::write(dest.join("pre-restore"), "block").unwrap();
+        let res = restore_backup(9, &zip, &locs, &dest, SystemTime::now());
+        assert!(res.is_err());
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("saves/slot1.sav")).unwrap(),
+            "CURRENT"
+        );
+    }
+
+    #[test]
+    fn corrupt_entry_does_not_destroy_the_existing_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let saves = tmp.path().join("saves");
+        write(&saves.join("a.sav"), "precious");
+        let locs = vec![Location {
+            path: saves.clone(),
+            is_dir: true,
+        }];
+        let zip_path = tmp.path().join("bad.zip");
+        {
+            let mut zip = ZipWriter::new(File::create(&zip_path).unwrap());
+            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+            let manifest = Manifest {
+                version: 1,
+                app_id: 4,
+                created: 0,
+                roots: locs.clone(),
+            };
+            zip.start_file(MANIFEST_NAME, opts).unwrap();
+            zip.write_all(serde_json::to_string(&manifest).unwrap().as_bytes())
+                .unwrap();
+            zip.start_file("0/a.sav", opts).unwrap();
+            zip.write_all(b"NEWCONTENTNEWCONTENT").unwrap();
+            zip.finish().unwrap();
+        }
+        // Flip a byte of the stored data so the CRC check fails at the end of the entry.
+        let mut bytes = fs::read(&zip_path).unwrap();
+        let pos = bytes.windows(10).position(|w| w == b"NEWCONTENT").unwrap();
+        bytes[pos] = b'X';
+        fs::write(&zip_path, bytes).unwrap();
+
+        let dest = tmp.path().join("y");
+        assert!(restore_backup(4, &zip_path, &locs, &dest, SystemTime::now()).is_err());
+        assert_eq!(fs::read_to_string(saves.join("a.sav")).unwrap(), "precious");
+        let names: Vec<_> = fs::read_dir(&saves).unwrap().flatten().collect();
+        assert_eq!(names.len(), 1, "no temp file left behind: {names:?}");
+    }
+
+    #[test]
+    fn unsafe_entry_names_are_rejected() {
+        for bad in [
+            "a:stream",
+            "dir/file.txt:ads",
+            "NUL",
+            "dir/aux.txt",
+            "com1",
+            "x/LPT9.log",
+            "../a",
+            "",
+        ] {
+            assert!(safe_relative(bad).is_none(), "{bad}");
+        }
+        for good in [
+            "a.sav",
+            "dir/b c.sav",
+            "com10",
+            "console.txt",
+            "ünï/日本語.sav",
+        ] {
+            assert!(safe_relative(good).is_some(), "{good}");
+        }
+    }
+
+    #[test]
+    fn unicode_and_spaced_names_roundtrip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let saves = tmp.path().join("my saves ü");
+        write(&saves.join("Ödül dosyası/スロット 1.sav"), "uni");
+        let locs = vec![Location {
+            path: saves.clone(),
+            is_dir: true,
+        }];
+        let dest = tmp.path().join("backups dir");
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let zip = create_backup(11, &locs, &dest, now, 3).unwrap();
+        fs::remove_dir_all(saves.join("Ödül dosyası")).unwrap();
+        let report = restore_backup(11, &zip, &locs, &dest, now).unwrap();
+        assert_eq!(report.files_written, 1);
+        assert_eq!(
+            fs::read_to_string(saves.join("Ödül dosyası/スロット 1.sav")).unwrap(),
+            "uni"
+        );
     }
 
     #[test]
