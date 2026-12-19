@@ -187,7 +187,7 @@ pub async fn run(params: Params, stop: impl Future<Output = ()>) -> Result<()> {
         crate::autobackup::POLL_INTERVAL,
     ));
     let bridge: Option<Arc<dyn Bridge>> = ui_enabled.then(|| {
-        info!("RuSteam UI enabled (RUSTEAM tab in Steam's top bar)");
+        info!("RuSteam UI enabled (RuSteam entry in Steam's top-left menu)");
         Arc::new(AppBridge(app.clone())) as Arc<dyn Bridge>
     });
     let supervisor = tokio::spawn(supervisor::run(port, effective_rx, stop_rx, bridge));

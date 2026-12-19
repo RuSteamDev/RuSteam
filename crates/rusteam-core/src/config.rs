@@ -122,7 +122,7 @@ impl std::fmt::Debug for SgdbConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiConfig {
-    /// Injects the RuSteam tab and panel into Steam.
+    /// Injects the RuSteam menu entry and panel into Steam.
     pub enabled: bool,
     /// Interface language code (see `SUPPORTED_LANGUAGES`).
     pub language: String,

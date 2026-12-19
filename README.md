@@ -54,7 +54,7 @@ but with a native Rust service instead of a bundled runtime.
 
 Steam's interface is an embedded Chromium (CEF) page. When Steam is started with its debug flag file, it opens a local
 **Chrome DevTools Protocol** port on `127.0.0.1:8080`. RuSteam connects to that port and injects CSS and JavaScript into
-the Steam interface only: a **RUSTEAM** tab in the top bar, themes, and a "game tools" window on every game page.
+the Steam interface only: a **RuSteam** entry in Steam's top-left menu, themes, and a "game tools" window on every game page.
 
 **Principles**
 
@@ -73,7 +73,7 @@ the Steam interface only: a **RUSTEAM** tab in the top bar, themes, and a "game 
 
 | Feature | Status |
 | :-- | :-- |
-| **RUSTEAM tab and settings panel** inside Steam's top bar | ✅ |
+| **RuSteam entry and settings panel** inside Steam's top-left menu | ✅ |
 | **6 interface languages** (English, Türkçe, Русский, Français, Español, Português), switchable instantly in the panel | ✅ |
 | **Potato Mode**: disables animations, blocks autoplay videos, removes blur and shadows for low-end PCs | ✅ |
 | **Themes**: 13 bundled themes (12 palette themes and one CSS example; AMOLED Black, Midnight Purple, Neon, 2004/2010/2013 nostalgia and more), live reload, your own CSS themes | ✅ |
@@ -109,7 +109,7 @@ Verify downloads against `SHA256SUMS.txt`.
 2. *Restart Steam now?* The flag is only read when Steam starts. **Steam is never restarted while a game is running.**
 3. *Start with Windows?*
 
-Then open Steam: a **RUSTEAM** tab appears next to LIBRARY and COMMUNITY.
+Then open Steam: click **Steam** (top left); **RuSteam** appears above *Settings*.
 
 **Antivirus warnings.** RuSteam is not code-signed yet (see [docs/CODE_SIGNING.md](docs/CODE_SIGNING.md)), and it does things security software finds suspicious (it can start with Windows, talks to Steam's debug port and edits Steam's interface). Microsoft Defender's machine-learning heuristics may therefore occasionally flag rusteam.exe (for example as `Behavior:Win32/Persistence.A!ml`) even though it is a false positive. The source is fully open, you can build it yourself (see [Building from source](#building-from-source)) and compare checksums. If Defender blocks a download, you can report it as a false positive at <https://www.microsoft.com/wdsi/filesubmission>.
 
@@ -120,7 +120,7 @@ Then open Steam: a **RUSTEAM** tab appears next to LIBRARY and COMMUNITY.
 **Installed version:** use *Settings → Apps → RuSteam → Uninstall* (or run the setup file again and press **Uninstall**). Files you added yourself, such as your own themes in the install folder, are left in place.
 The uninstaller first stops RuSteam and then runs `rusteam-core cleanup`, which
 
-- removes everything RuSteam injected into the open Steam windows (tab, panel, themes, styles),
+- removes everything RuSteam injected into the open Steam windows (menu entry, panel, themes, styles),
 - unfreezes games frozen with the update freezer (clears the read-only attribute on their `appmanifest_<id>.acf` and restores Steam's default update setting),
 - deletes the "Series: …" collections RuSteam created,
 - removes the "Start with Windows" registry entry,
@@ -135,7 +135,7 @@ Artwork you applied through Steam's own artwork feature is stored by Steam; rese
 
 ## Using RuSteam
 
-**Settings panel.** Click **RUSTEAM** in Steam's top bar. Cards: *Language*, *Status*, *Performance*, *Memory*, *Downloads*, *Library series*, *Steam launch (experimental)* and *Themes*. Changes apply immediately and are saved to `config.toml`.
+**Settings panel.** Click **Steam → RuSteam** (top-left menu); it opens in its own window, above any Steam page. Cards: *Language*, *Status*, *Performance*, *Memory*, *Downloads*, *Library series*, *Steam launch (experimental)* and *Themes*. Changes apply immediately and are saved to `config.toml`.
 
 **Game Tools.** Open any game in your library (or its store page). A **"RuSteam: game tools"** button appears in the bottom-right corner:
 

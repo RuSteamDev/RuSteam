@@ -23,6 +23,8 @@ pub struct State {
     pub owned_debug_flag: Option<PathBuf>,
     /// Has the "Start with Windows" question been asked once already?
     pub autostart_asked: bool,
+    /// Has the one-time "RuSteam is active" callout in Steam been dismissed or used?
+    pub onboarding_shown: bool,
 }
 
 impl State {
@@ -94,6 +96,7 @@ mod tests {
         let state = State {
             owned_debug_flag: Some(PathBuf::from(r"C:\Steam\.cef-enable-remote-debugging")),
             autostart_asked: true,
+            onboarding_shown: true,
         };
         state.save(&path).unwrap();
         assert_eq!(State::load(&path).unwrap(), state);

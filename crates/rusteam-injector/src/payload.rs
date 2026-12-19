@@ -75,6 +75,16 @@ impl Palette {
     }
 }
 
+/// Which Steam window a script is generated for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowRole {
+    /// The main window: gets the settings panel and the bridge.
+    Main,
+    /// The top-left "Steam" menu popup: gets the RuSteam menu entry.
+    SteamMenu,
+    Other,
+}
+
 /// Content to apply to Steam pages.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Payload {
@@ -82,7 +92,7 @@ pub struct Payload {
     pub css: String,
     /// Pauses videos that start without user interaction.
     pub block_video: bool,
-    /// Mounts the RuSteam UI (tab + panel) in the main Steam window.
+    /// Mounts the RuSteam UI (panel + entry in Steam's top-left menu).
     pub ui: bool,
     /// Color palette theme (remaps colors at runtime).
     pub palette: Option<Palette>,
@@ -135,8 +145,16 @@ const VIDEO_BLOCK_START: &str = "(() => { \
   } }; \
 })()";
 
-/// In-Steam RuSteam UI (tab + panel). Bridge: `window.rusteamBridge` (CDP binding).
+/// In-Steam RuSteam UI (panel). Bridge: `window.rusteamBridge` (CDP binding).
 const UI_MOUNT: &str = include_str!("../assets/ui.js");
+
+/// RuSteam entry in Steam's top-left menu popup; it asks the panel to toggle over a `BroadcastChannel`.
+const UI_MENU: &str = include_str!("../assets/ui_menu.js");
+
+const MENU_DESTROY: &str = "(() => { \
+  const m = window.__rusteamMenu; \
+  if (m && m.destroy) m.destroy(); \
+})()";
 
 /// Game page tools; substituted for the `/*__GAME_TOOLS__*/` marker in `ui.js`.
 const UI_GAME: &str = include_str!("../assets/ui_game.js");
@@ -179,7 +197,7 @@ const VIDEO_BLOCK_STOP: &str = "(() => { \
 })()";
 
 /// Immediate application: an expression run right away in the open page.
-pub fn apply_source(payload: &Payload, main_window: bool) -> Result<String, CdpError> {
+pub fn apply_source(payload: &Payload, role: WindowRole) -> Result<String, CdpError> {
     let style = if payload.css.is_empty() {
         remove_function()
     } else {
@@ -190,7 +208,7 @@ pub fn apply_source(payload: &Payload, main_window: bool) -> Result<String, CdpE
     } else {
         VIDEO_BLOCK_STOP
     };
-    let ui = ui_part(payload, main_window);
+    let ui = ui_part(payload, role);
     let palette = palette_part(payload)?;
     Ok(format!(
         "(() => {{ ({style})(); {video}; {ui}; {palette}; return true; }})()"
@@ -199,7 +217,7 @@ pub fn apply_source(payload: &Payload, main_window: bool) -> Result<String, CdpE
 
 /// Script registered to run in every new document. If the document root doesn't exist
 /// yet, the style waits until it does.
-pub fn persistent_source(payload: &Payload, main_window: bool) -> Result<String, CdpError> {
+pub fn persistent_source(payload: &Payload, role: WindowRole) -> Result<String, CdpError> {
     let style = if payload.css.is_empty() {
         remove_function()
     } else {
@@ -210,7 +228,7 @@ pub fn persistent_source(payload: &Payload, main_window: bool) -> Result<String,
     } else {
         VIDEO_BLOCK_STOP
     };
-    let ui = ui_part(payload, main_window);
+    let ui = ui_part(payload, role);
     let palette = palette_part(payload)?;
     Ok(format!(
         "(() => {{ \
@@ -247,18 +265,19 @@ fn ui_mount_source() -> &'static str {
     })
 }
 
-fn ui_part(payload: &Payload, main_window: bool) -> &'static str {
-    if payload.ui && main_window {
-        ui_mount_source()
-    } else {
-        UI_DESTROY
+fn ui_part(payload: &Payload, role: WindowRole) -> &'static str {
+    match (payload.ui, role) {
+        (true, WindowRole::Main) => ui_mount_source(),
+        (true, WindowRole::SteamMenu) => UI_MENU,
+        (_, WindowRole::SteamMenu) => MENU_DESTROY,
+        _ => UI_DESTROY,
     }
 }
 
 /// Expression that undoes everything RuSteam added.
 pub fn remove_source() -> String {
     format!(
-        "(() => {{ ({})(); {VIDEO_BLOCK_STOP}; {UI_DESTROY}; {PALETTE_REVERT}; return true; }})()",
+        "(() => {{ ({})(); {VIDEO_BLOCK_STOP}; {UI_DESTROY}; {MENU_DESTROY}; {PALETTE_REVERT}; return true; }})()",
         remove_function()
     )
 }
@@ -285,24 +304,24 @@ mod tests {
 
     #[test]
     fn video_block_is_included_only_when_requested() {
-        let on = apply_source(&payload("a{}", true), false).unwrap();
+        let on = apply_source(&payload("a{}", true), WindowRole::Other).unwrap();
         assert!(on.contains("videoBlock = {"));
-        let off = apply_source(&payload("a{}", false), false).unwrap();
+        let off = apply_source(&payload("a{}", false), WindowRole::Other).unwrap();
         assert!(!off.contains("videoBlock = {"));
         assert!(
             off.contains("videoBlock.stop()"),
             "when disabled, the previous blocker is removed"
         );
 
-        let on = persistent_source(&payload("", true), false).unwrap();
+        let on = persistent_source(&payload("", true), WindowRole::Other).unwrap();
         assert!(on.contains("videoBlock = {"));
     }
 
     #[test]
     fn empty_css_removes_the_style_instead_of_adding_an_empty_one() {
         for src in [
-            apply_source(&payload("", true), false).unwrap(),
-            persistent_source(&payload("", true), false).unwrap(),
+            apply_source(&payload("", true), WindowRole::Other).unwrap(),
+            persistent_source(&payload("", true), WindowRole::Other).unwrap(),
         ] {
             assert!(src.contains(STYLE_ID));
             assert!(!src.contains("createElement"));
@@ -314,8 +333,8 @@ mod tests {
         let evil = "a{} '); alert(1); (' \" \\ \n </style>";
         let literal = serde_json::to_string(evil).unwrap();
         for src in [
-            apply_source(&payload(evil, true), false).unwrap(),
-            persistent_source(&payload(evil, true), false).unwrap(),
+            apply_source(&payload(evil, true), WindowRole::Other).unwrap(),
+            persistent_source(&payload(evil, true), WindowRole::Other).unwrap(),
         ] {
             assert!(src.contains(&literal));
         }
@@ -325,11 +344,11 @@ mod tests {
     fn oversized_css_is_rejected() {
         let big = payload(&"a".repeat(MAX_CSS_BYTES + 1), false);
         assert!(matches!(
-            apply_source(&big, false),
+            apply_source(&big, WindowRole::Other),
             Err(CdpError::CssTooLarge { .. })
         ));
         assert!(matches!(
-            persistent_source(&big, false),
+            persistent_source(&big, WindowRole::Other),
             Err(CdpError::CssTooLarge { .. })
         ));
     }
@@ -340,26 +359,35 @@ mod tests {
             ui: true,
             ..Payload::default()
         };
-        let main = apply_source(&on, true).unwrap();
+        let main = apply_source(&on, WindowRole::Main).unwrap();
         assert!(
             main.contains("__rusteamUi = {"),
             "must be mounted in the main window"
         );
-        let menu = apply_source(&on, false).unwrap();
+        let other = apply_source(&on, WindowRole::Other).unwrap();
         assert!(
-            !menu.contains("__rusteamUi = {"),
-            "must not be mounted in menus"
+            !other.contains("__rusteamUi = {"),
+            "must not be mounted in other windows"
         );
-        assert!(menu.contains("u.destroy()"));
+        assert!(other.contains("u.destroy()"));
+        assert!(!other.contains("__rusteamMenu = {"));
+
+        let menu = apply_source(&on, WindowRole::SteamMenu).unwrap();
+        assert!(menu.contains("__rusteamMenu = {"));
+        assert!(!menu.contains("__rusteamUi = {"));
+        let menu_off = apply_source(&Payload::default(), WindowRole::SteamMenu).unwrap();
+        assert!(!menu_off.contains("__rusteamMenu = {"));
+        assert!(menu_off.contains("m.destroy()"), "disabled: entry removed");
+        assert!(remove_source().contains("m.destroy()"));
 
         let off = Payload::default();
-        assert!(!apply_source(&off, true)
+        assert!(!apply_source(&off, WindowRole::Main)
             .unwrap()
             .contains("__rusteamUi = {"));
-        assert!(!persistent_source(&off, true)
+        assert!(!persistent_source(&off, WindowRole::Main)
             .unwrap()
             .contains("__rusteamUi = {"));
-        assert!(persistent_source(&on, true)
+        assert!(persistent_source(&on, WindowRole::Main)
             .unwrap()
             .contains("__rusteamUi = {"));
     }
@@ -389,6 +417,22 @@ mod tests {
                 n + 1
             );
         }
+        for (n, line) in UI_MENU.lines().enumerate() {
+            assert!(
+                !line.trim_start().starts_with("//"),
+                "ui_menu.js line {}: line comments are forbidden",
+                n + 1
+            );
+        }
+        for key in ["onb_text:", "onb_open:", "onb_ok:"] {
+            assert_eq!(
+                UI_I18N.matches(key).count(),
+                6,
+                "{key} must exist in all 6 languages"
+            );
+        }
+        assert!(UI_MENU.trim_end().ends_with("})()"));
+        assert!(!UI_MENU.contains("innerHTML"));
         assert!(UI_MOUNT.contains(I18N_MARKER));
         assert!(!ui_mount_source().contains(I18N_MARKER));
         assert!(UI_MOUNT.contains(GAME_TOOLS_MARKER));
@@ -419,8 +463,8 @@ mod tests {
             ..Payload::default()
         };
         for src in [
-            apply_source(&with, false).unwrap(),
-            persistent_source(&with, true).unwrap(),
+            apply_source(&with, WindowRole::Other).unwrap(),
+            persistent_source(&with, WindowRole::Main).unwrap(),
         ] {
             assert!(
                 src.contains("__rusteamPalette = {"),
@@ -429,7 +473,7 @@ mod tests {
             assert!(src.contains("__rusteamPalette.apply({\"surface\":{\"hue\":265.0"));
         }
         let without = Payload::default();
-        let src = apply_source(&without, false).unwrap();
+        let src = apply_source(&without, WindowRole::Other).unwrap();
         assert!(!src.contains("__rusteamPalette = {"));
         assert!(
             src.contains("p.revert()"),
@@ -507,8 +551,8 @@ mod tests {
     fn scripts_have_balanced_brackets() {
         // A rough check to catch syntax errors before seeing them in a real browser.
         for src in [
-            apply_source(&payload("a{}", true), false).unwrap(),
-            persistent_source(&payload("a{}", true), false).unwrap(),
+            apply_source(&payload("a{}", true), WindowRole::Other).unwrap(),
+            persistent_source(&payload("a{}", true), WindowRole::Other).unwrap(),
             remove_source(),
         ] {
             for (open, close) in [('(', ')'), ('{', '}'), ('[', ']')] {

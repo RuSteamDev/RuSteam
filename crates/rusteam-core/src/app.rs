@@ -20,6 +20,7 @@ use crate::compat::{self, Decision};
 use crate::config::{CompatConfig, Config, PerformanceConfig};
 use crate::memory::{self, MemoryInfo};
 use crate::performance;
+use crate::state::State;
 use crate::steam::SteamInstall;
 use crate::theme::{self, ThemeContent};
 
@@ -172,6 +173,8 @@ impl App {
             "memory" => blocking_memory().await.map(|m| json!(m)),
             "clean_memory" => self.clean_memory().await,
             "set_autostart" => self.set_autostart(args),
+            "onboarding_status" => self.onboarding(false),
+            "onboarding_done" => self.onboarding(true),
             "quit" => {
                 self.quit_tx.send_replace(true);
                 Ok(json!({ "quitting": true }))
@@ -216,6 +219,17 @@ impl App {
             .ok_or("autostart is not supported in this program")?;
         crate::autostart::set(value, exe).map_err(|e| e.to_string())?;
         Ok(json!({ "enabled": crate::autostart::is_enabled() }))
+    }
+
+    /// Reads (`done == false`) or sets (`done == true`) the one-time onboarding callout flag in `state.toml`.
+    fn onboarding(&self, done: bool) -> BridgeResult {
+        let path = State::path_next_to(&self.config_path);
+        let mut state = State::load(&path).map_err(|e| e.to_string())?;
+        if done && !state.onboarding_shown {
+            state.onboarding_shown = true;
+            state.save(&path).map_err(|e| e.to_string())?;
+        }
+        Ok(json!({ "shown": state.onboarding_shown }))
     }
 
     fn settings(&self) -> Value {
@@ -471,6 +485,36 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(app.settings()["language"], json!("tr"));
+    }
+
+    #[tokio::test]
+    async fn onboarding_is_shown_until_marked_done_and_keeps_other_state() {
+        let (_dir, app) = app_with(Config::default());
+        let state_path = State::path_next_to(&app.config_path);
+        State {
+            autostart_asked: true,
+            ..State::default()
+        }
+        .save(&state_path)
+        .unwrap();
+
+        let shown = |v: Value| v["shown"].as_bool().unwrap();
+        assert!(!shown(
+            app.dispatch("onboarding_status", Value::Null)
+                .await
+                .unwrap()
+        ));
+        assert!(shown(
+            app.dispatch("onboarding_done", Value::Null).await.unwrap()
+        ));
+        assert!(shown(
+            app.dispatch("onboarding_status", Value::Null)
+                .await
+                .unwrap()
+        ));
+
+        let saved = State::load(&state_path).unwrap();
+        assert!(saved.onboarding_shown && saved.autostart_asked);
     }
 
     #[tokio::test]
