@@ -8,6 +8,9 @@
 
   const DICT = {
     en: {
+      onb_text: `RuSteam is active! For themes and tools, click Steam → RuSteam in the top-left menu.`,
+      onb_open: `Open RuSteam`,
+      onb_ok: `Got it`,
       title: `RuSteam`,
       subtitle: `Steam interface settings`,
       loading: `Loading...`,
@@ -166,6 +169,9 @@
       k_logo: `Logo`,
     },
     tr: {
+      onb_text: `RuSteam aktif! Temalar ve araçlar için sol üstteki Steam → RuSteam menüsüne tıkla.`,
+      onb_open: `RuSteam'i Aç`,
+      onb_ok: `Anladım`,
       title: `RuSteam`,
       subtitle: `Steam arayüz ayarları`,
       loading: `Yükleniyor...`,
@@ -324,6 +330,9 @@
       k_logo: `Logo`,
     },
     ru: {
+      onb_text: `RuSteam активен! Темы и инструменты: нажмите Steam → RuSteam в меню слева вверху.`,
+      onb_open: `Открыть RuSteam`,
+      onb_ok: `Понятно`,
       title: `RuSteam`,
       subtitle: `Настройки интерфейса Steam`,
       loading: `Загрузка...`,
@@ -482,6 +491,9 @@
       k_logo: `Логотип`,
     },
     fr: {
+      onb_text: `RuSteam est actif ! Pour les thèmes et les outils, cliquez sur Steam → RuSteam dans le menu en haut à gauche.`,
+      onb_open: `Ouvrir RuSteam`,
+      onb_ok: `Compris`,
       title: `RuSteam`,
       subtitle: `Paramètres de l'interface Steam`,
       loading: `Chargement...`,
@@ -640,6 +652,9 @@
       k_logo: `Logo`,
     },
     es: {
+      onb_text: `¡RuSteam está activo! Para los temas y las herramientas, haz clic en Steam → RuSteam en el menú de arriba a la izquierda.`,
+      onb_open: `Abrir RuSteam`,
+      onb_ok: `Entendido`,
       title: `RuSteam`,
       subtitle: `Ajustes de la interfaz de Steam`,
       loading: `Cargando...`,
@@ -798,6 +813,9 @@
       k_logo: `Logotipo`,
     },
     pt: {
+      onb_text: `RuSteam está ativo! Para temas e ferramentas, clique em Steam → RuSteam no menu do canto superior esquerdo.`,
+      onb_open: `Abrir o RuSteam`,
+      onb_ok: `Entendi`,
       title: `RuSteam`,
       subtitle: `Configurações da interface do Steam`,
       loading: `Carregando...`,

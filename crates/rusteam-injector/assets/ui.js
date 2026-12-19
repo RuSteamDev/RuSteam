@@ -4,13 +4,13 @@
   const VERSION = '__UI_VERSION__';
   if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
   if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
-  /* Remove leftovers (tab, panel, style) from a previous RuSteam that exited abruptly. */
-  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal').forEach((e) => e.remove());
+  /* Remove leftovers (panel, style, and the tab of RuSteam 0.1.1 and older) from a previous RuSteam that exited abruptly. */
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal, #rusteam-onboard').forEach((e) => e.remove());
   removeStale();
   const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
   const cleanups = [];
-  let tab = null;
   let panel = null;
+  let popup = null;
   let nav = null;
   let open = false;
   let pollTimer = null;
@@ -52,11 +52,27 @@
   #rusteam-panel .rs-note { color: #8f98a0; font-size: 12px; margin-top: 10px; }
   #rusteam-panel .rs-err { color: #ff6b6b; margin: 0 0 12px; }
   #rusteam-panel label.rs-radio { display: flex; align-items: center; gap: 10px; padding: 7px 0; cursor: pointer; }
-  #rusteam-tab { cursor: pointer; }
-  #rusteam-tab.rs-open, #rusteam-tab.rs-open * { color: #1a9fff !important; }
-  #rusteam-tab.rs-open { box-shadow: inset 0 -3px 0 #1a9fff; }
+  #rusteam-onboard { position: fixed; left: 12px; top: 70px; z-index: 2147483500; width: 300px; box-sizing: border-box;
+    background: #1b2838; color: #c7d5e0; border: 1px solid #1a9fff; border-radius: 4px; padding: 14px 16px;
+    font-family: "Motiva Sans", Arial, sans-serif; font-size: 13px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+  #rusteam-onboard::before { content: ""; position: absolute; top: -7px; left: 22px; width: 12px; height: 12px; background: #1b2838;
+    border-left: 1px solid #1a9fff; border-top: 1px solid #1a9fff; transform: rotate(45deg); }
+  #rusteam-onboard .rs-onb-btns { display: flex; gap: 8px; margin-top: 12px; }
+  #rusteam-onboard button { border: 0; border-radius: 2px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: #fff; background: #3d4450; }
+  #rusteam-onboard button.rs-onb-main { background: linear-gradient(90deg, #06bfff, #2d73ff); }
   [data-rs-dim] { color: rgb(220, 222, 223) !important; }
   [data-rs-dim]::after { display: none !important; }
+  `;
+
+  const POPUP_CSS = `
+  html, body { margin: 0; background: #171d25; overflow: hidden; }
+  #rusteam-titlebar { position: fixed; top: 0; left: 0; right: 0; height: 32px; box-sizing: border-box; display: flex; align-items: center;
+    justify-content: space-between; padding-left: 12px; background: #0e141b; color: #8f98a0; font: 12px "Motiva Sans", Arial, sans-serif;
+    -webkit-app-region: drag; user-select: none; }
+  #rusteam-titlebar .rs-x { width: 46px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer;
+    color: #c7d5e0; font-size: 14px; -webkit-app-region: no-drag; }
+  #rusteam-titlebar .rs-x:hover { background: #c42b1c; color: #fff; }
+  #rusteam-panel { top: 32px; z-index: auto; }
   `;
 
   const h = (tag, props, ...kids) => {
@@ -104,7 +120,7 @@
   const sleepClass = (s) => (s && (s.state === 'skipped_anticheat' || s.state === 'skipped_unknown') ? 'rs-warn' : s && s.state === 'active' ? 'rs-ok' : '');
   const fmtMB = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : Math.round(mb) + ' MB');
 
-  /* ---- Tab: find Steam's top navigation row and add a tab ---- */
+  /* ---- Find Steam's top navigation row; the panel opens right below it ---- */
   /* A navigation item is a chain of single-child wrappers around the leaf that holds the text. */
   const itemOf = (leaf) => {
     let node = leaf;
@@ -125,7 +141,7 @@
       if (r.top < 0 || r.top > 90 || r.height < 14) continue;
       if (getComputedStyle(el).textTransform !== 'uppercase') continue;
       const item = itemOf(el);
-      if (item.id === 'rusteam-tab' || (panel && panel.contains(item))) continue;
+      if (panel && panel.contains(item)) continue;
       const container = item.parentElement;
       if (!container) continue;
       if (!groups.has(container)) groups.set(container, []);
@@ -138,26 +154,10 @@
     return best;
   };
 
-  const ensureTab = () => {
-    if (tab && tab.isConnected) return;
+  const ensureNav = () => {
+    if (nav && nav.isConnected) return;
     const found = findNav();
-    if (!found) return;
-    nav = found.parent;
-    const last = found.items[found.items.length - 1];
-    tab = last.cloneNode(true);
-    tab.id = 'rusteam-tab';
-    tab.querySelectorAll('[href]').forEach((a) => a.removeAttribute('href'));
-    tab.removeAttribute('href');
-    let leaf = tab;
-    while (leaf.firstElementChild) leaf = leaf.firstElementChild;
-    leaf.textContent = 'RUSTEAM';
-    tab.setAttribute('role', 'button');
-    tab.setAttribute('tabindex', '0');
-    tab.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); toggle(); }, true);
-    tab.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); toggle(); }
-    }, true);
-    last.after(tab);
+    if (found) nav = found.parent;
   };
 
   /* ---- Panel ---- */
@@ -412,7 +412,7 @@
   };
 
   const positionPanel = () => {
-    if (!panel || !nav) return;
+    if (!panel || !nav || popup) return;
     const r = nav.getBoundingClientRect();
     panel.style.top = Math.max(r.bottom, 0) + 'px';
   };
@@ -427,14 +427,66 @@
     }
   };
 
+  /* ---- One-time callout under the top-left Steam menu; dismissed or used once, then never shown again. ---- */
+  let onboard = null;
+  const hideOnboarding = () => { if (onboard) { onboard.remove(); onboard = null; } };
+  const finishOnboarding = () => { hideOnboarding(); call('onboarding_done').catch(() => {}); };
+  const positionOnboarding = () => {
+    if (onboard) onboard.style.top = (nav ? Math.max(nav.getBoundingClientRect().bottom, 0) + 10 : 70) + 'px';
+  };
+  const renderOnboarding = () => {
+    if (!onboard) return;
+    const openBtn = h('button', { class: 'rs-onb-main', onclick: () => { finishOnboarding(); openPanel(); } }, t('onb_open'));
+    const okBtn = h('button', { onclick: finishOnboarding }, t('onb_ok'));
+    onboard.replaceChildren(h('div', null, t('onb_text')), h('div', { class: 'rs-onb-btns' }, openBtn, okBtn));
+  };
+  const showOnboarding = async () => {
+    if (onboard || destroyed) return;
+    try { if ((await call('onboarding_status')).shown) return; } catch (e) { return; }
+    if (onboard || destroyed) return;
+    onboard = h('div', { id: 'rusteam-onboard', role: 'dialog' });
+    document.body.append(onboard);
+    renderOnboarding();
+    positionOnboarding();
+  };
+
+  /* The panel lives in its own Steam window: Community, Profile and Store pages are native views that cover
+     anything drawn in this window, and Steam opens its own windows (Settings) the same way, through the
+     opener window. The content is built here, so clicks run here and the bridge never leaves this window.
+     Returns null when Steam refuses; the panel is then drawn inside this window instead. */
+  const createPopup = () => {
+    try {
+      const w = window.opener.open('about:blank?createflags=4114&minwidth=640&minheight=480&centerOnBrowserID=' + window.SteamClient.Browser.GetBrowserID(),
+        'RuSteamPanel', 'width=' + Math.min(1040, screen.availWidth - 60) + ',height=' + Math.min(800, screen.availHeight - 60) + ',resizeable,status=0,toolbar=0,menubar=0,location=0');
+      if (!w) return null;
+      w.document.write('<!DOCTYPE html><html><head><title></title></head><body></body></html>');
+      w.document.close();
+      w.document.title = 'RuSteam';
+      const popupStyle = h('style');
+      popupStyle.textContent = CSS + POPUP_CSS;
+      const closeBtn = h('div', { class: 'rs-x', onclick: closePanel }, 'X');
+      w.document.head.append(popupStyle);
+      w.document.body.append(h('div', { id: 'rusteam-titlebar' }, 'RuSteam', closeBtn));
+      w.addEventListener('keydown', onKey, true);
+      w.addEventListener('pagehide', () => { if (popup === w) { popup = null; closePanel(); } });
+      w.SteamClient.Window.ShowWindow();
+      return w;
+    } catch (e) { return null; }
+  };
+
   const openPanel = async () => {
     if (open) return;
     open = true;
-    dimActive(true);
-    if (tab) tab.classList.add('rs-open');
+    if (onboard) finishOnboarding();
     panel = h('div', { id: 'rusteam-panel' }, h('div', { class: 'rs-wrap' }, h('div', { class: 'rs-sub' }, t('loading'))));
-    document.body.append(panel);
-    positionPanel();
+    popup = createPopup();
+    if (popup) {
+      popup.document.body.append(panel);
+    } else {
+      dimActive(true);
+      document.body.append(panel);
+      positionPanel();
+    }
     await renderPanel();
     if (open) {
       if (pollTimer) clearInterval(pollTimer);
@@ -446,18 +498,22 @@
     if (!open) return;
     open = false;
     dimActive(false);
-    if (tab) tab.classList.remove('rs-open');
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
     if (panel) { panel.remove(); panel = null; }
     memBox = null; errorBox = null;
+    if (popup) {
+      const w = popup;
+      popup = null;
+      try { w.SteamClient.Window.Close(); } catch (e) { /* already closed */ }
+    }
   };
 
-  /* While the panel is open, dim Steam's own active-tab highlight so only one tab looks selected. */
+  /* While the panel is open, dim Steam's own active-tab highlight so it does not look like that page is showing. */
   const dimActive = (on) => {
     if (!nav) return;
     for (const el of nav.querySelectorAll(on ? 'div, a, span' : '[data-rs-dim]')) {
       if (on) {
-        if (el.children.length !== 0 || (tab && tab.contains(el))) continue;
+        if (el.children.length !== 0) continue;
         if (getComputedStyle(el, '::after').content !== 'none') el.setAttribute('data-rs-dim', '');
       } else {
         el.removeAttribute('data-rs-dim');
@@ -465,12 +521,17 @@
     }
   };
   const toggle = () => (open ? closePanel() : openPanel());
+  const showPanel = () => {
+    if (!open) { openPanel(); return; }
+    try { popup.SteamClient.Window.BringToFront(); } catch (e) { closePanel(); }
+  };
 
   /*__GAME_TOOLS__*/
 
   /* Re-renders every visible piece of interface after the language changed. */
   const refreshLanguage = async () => {
     if (open && panel) await renderPanel();
+    renderOnboarding();
     refreshGameToolsLanguage();
   };
 
@@ -484,18 +545,19 @@
     if (modal) { closeModal(); return; }
     closePanel();
   };
-  const onNavClick = (e) => { if (open && tab && !tab.contains(e.target) && nav && nav.contains(e.target)) closePanel(); };
+  const onNavClick = (e) => { if (open && !popup && nav && nav.contains(e.target)) closePanel(); };
+  const menuChannel = new BroadcastChannel('rusteam-ui');
+  menuChannel.onmessage = (e) => { if (e.data === 'toggle') showPanel(); };
 
   const schedule = () => {
     if (rafPending) return;
     rafPending = true;
-    /* A frame requested just before destroy() must not add the tab again. */
-    requestAnimationFrame(() => { rafPending = false; if (destroyed) return; ensureTab(); positionPanel(); });
+    requestAnimationFrame(() => { rafPending = false; if (destroyed) return; ensureNav(); positionPanel(); positionOnboarding(); });
   };
 
   const loadLanguageWithRetry = (attempt) => {
     ensureLang().then(() => {
-      if (langLoaded) refreshGameToolsLanguage();
+      if (langLoaded) { refreshGameToolsLanguage(); showOnboarding(); }
       else if (attempt < 8) setTimeout(() => loadLanguageWithRetry(attempt + 1), 1500);
     });
   };
@@ -532,6 +594,7 @@
     destroyed = true;
     closePanel();
     stopGameTools();
+    hideOnboarding();
     if (finishTimer) { clearInterval(finishTimer); finishTimer = null; }
     hideBanner();
     if (bootObserver) { bootObserver.disconnect(); bootObserver = null; }
@@ -539,7 +602,7 @@
     window.removeEventListener('resize', positionPanel);
     window.removeEventListener('keydown', onKey, true);
     document.removeEventListener('click', onNavClick, true);
-    if (tab) tab.remove();
+    menuChannel.close();
     if (style) style.remove();
     removeStale();
     cleanups.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });

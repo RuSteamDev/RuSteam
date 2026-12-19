@@ -177,7 +177,7 @@ fn ensure_debug_ready(
         } else {
             host.info(
                 TITLE,
-                "Once you restart Steam yourself, the RuSteam tab will appear.",
+                "Once you restart Steam yourself, RuSteam will appear in Steam's top-left menu.",
             );
         }
     }

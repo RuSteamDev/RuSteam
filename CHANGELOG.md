@@ -4,6 +4,20 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-19
+
+### Added
+- One-time callout under the top-left Steam menu ("RuSteam is active! ... Steam → RuSteam") in all six languages; dismissing it or opening RuSteam records `onboarding_shown` in `state.toml` and it is never shown again
+- Palette themes now also colour Steam Community and Profile pages (`https://steamcommunity.com/`): their stylesheets come from another origin, so they are read and rewritten through the debugger's CSS domain and restored when RuSteam quits. Images, such as a profile's custom background, are not recoloured
+
+### Changed
+- The RuSteam settings panel now opens from the top-left **Steam** menu (between *Restore game backup* and *Settings*) instead of a RUSTEAM tab in the top bar
+- The panel opens in its own Steam window, so it is always above Community, Profile and Store pages (those are native views that covered it before). Opening RuSteam again brings the same window to the front
+- Palette engine: stylesheets may now be remapped from text; an engine left by an older RuSteam in a running Steam is replaced
+
+### Fixed
+- Security: a web page could name itself "Steam" and receive the bridge to RuSteam. The bridge and the UI are now only given to Steam's own windows, never to pages loaded from the web
+
 ## [0.1.1] - 2026-12-19
 
 ### Added

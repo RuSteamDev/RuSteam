@@ -15,6 +15,7 @@ pub mod error;
 pub mod payload;
 pub mod style;
 pub mod supervisor;
+mod webpalette;
 
 #[cfg(test)]
 mod testing;

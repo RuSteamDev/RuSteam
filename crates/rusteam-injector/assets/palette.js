@@ -4,7 +4,10 @@
      every update, the theme is applied by color rather than by class.
      Reversible: revert() restores all values to their originals.
      Note: end-of-line comments (double slash) are not used; the script may be embedded on a single line. */
-  if (window.__rusteamPalette) return;
+  if (window.__rusteamPalette) {
+    if (window.__rusteamPalette.remapText) return;
+    window.__rusteamPalette.revert();
+  }
 
   const COLOR_RE = /#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![0-9a-z])|rgba?\(\s*([\d.]+)\s*[, ]\s*([\d.]+)\s*[, ]\s*([\d.]+)\s*(?:[,/]\s*([\d.]+%?))?\s*\)/gi;
   const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -92,7 +95,7 @@
       : 'rgba(' + out[0] + ', ' + out[1] + ', ' + out[2] + ', ' + rgba[3] + ')';
   });
 
-  const processStyle = (rule) => {
+  const processStyle = (rule, log) => {
     const style = rule.style;
     if (!style) return;
     for (let i = 0; i < style.length; i++) {
@@ -103,18 +106,29 @@
       const next = remapValue(value);
       if (next !== value) {
         const priority = style.getPropertyPriority(name);
-        state.changes.push([rule, name, value, priority]);
+        log.push([rule, name, value, priority]);
         style.setProperty(name, next, priority);
       }
     }
   };
 
-  const processRules = (rules) => {
+  const processRules = (rules, log) => {
     if (!rules) return;
     for (const rule of rules) {
-      if (rule.style) processStyle(rule);
-      if (rule.cssRules) processRules(rule.cssRules);
+      if (rule.style) processStyle(rule, log);
+      if (rule.cssRules) processRules(rule.cssRules, log);
     }
+  };
+
+  /* Remaps a stylesheet given as text and returns the new text, or null when it must be left alone. Used for
+     sheets this page may not read (other origin): the injector reads and writes their text through the CSS domain
+     of the debugger. The browser parses the text, so selectors that look like colors are never touched. */
+  const remapText = (text) => {
+    if (!state.transform || text.indexOf('@import') >= 0) return null;
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(text);
+    processRules(sheet.cssRules, []);
+    return Array.from(sheet.cssRules, (r) => r.cssText).join('\n');
   };
 
   const processSheets = () => {
@@ -126,7 +140,7 @@
       try { rules = sheet.cssRules; } catch (e) { state.seen.add(sheet); continue; }
       if (!rules || (rules.length === 0 && sheet.ownerNode && sheet.ownerNode.tagName === 'LINK')) continue;
       state.seen.add(sheet);
-      processRules(rules);
+      processRules(rules, state.changes);
     }
   };
 
@@ -160,5 +174,5 @@
     document.addEventListener('load', onLoad, true);
   };
 
-  window.__rusteamPalette = { apply, revert, stats: () => ({ changes: state.changes.length }) };
+  window.__rusteamPalette = { apply, revert, remapText, stats: () => ({ changes: state.changes.length }) };
 })()

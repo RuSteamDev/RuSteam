@@ -21,7 +21,8 @@ use tracing::{debug, info, warn};
 use crate::bridge::{parse_request, reply_script, Bridge, BINDING_NAME};
 use crate::cdp::{list_targets_at, Session};
 use crate::error::CdpError;
-use crate::payload::{apply_source, persistent_source, remove_source, Payload};
+use crate::payload::{apply_source, persistent_source, remove_source, Payload, WindowRole};
+use crate::webpalette::{self, WebPalette};
 
 /// Content to apply. If `None` (or empty), everything RuSteam added is removed.
 pub type Css = Option<Arc<Payload>>;
@@ -31,6 +32,9 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(4);
 
 /// Title of the main Steam window; the UI and bridge are only set up here.
 const MAIN_WINDOW_TITLE: &str = "Steam";
+
+/// Title of the popup behind the top-left "Steam" menu; it gets the RuSteam menu entry.
+const STEAM_MENU_TITLE: &str = "Steam Root Menu";
 
 /// Runs until stopped. When `shutdown` becomes `true` (or the sender is dropped),
 /// it detaches from all targets and returns.
@@ -86,7 +90,11 @@ pub(crate) async fn run_at(
                     };
                     let handle = tokio::spawn(attach(
                         url.to_string(),
-                        target.title.clone(),
+                        Window {
+                            title: target.title.clone(),
+                            role: window_role(&target.title, &target.url),
+                            web_palette: webpalette::wanted(&target.url),
+                        },
                         port,
                         css.clone(),
                         shutdown.clone(),
@@ -119,18 +127,44 @@ pub(crate) async fn run_at(
     }
 }
 
+/// Decides what a window gets from its title. A web page can set any title, so a page that is
+/// loaded from the web (steamcommunity.com, the store, ...) never gets the bridge or the UI.
+/// Steam's own windows are listed with an `about:blank?...` or `steamloopback.host` URL.
+fn window_role(title: &str, url: &str) -> WindowRole {
+    let from_web = url.starts_with("http://")
+        || (url.starts_with("https://") && !url.starts_with("https://steamloopback.host/"));
+    match title {
+        _ if from_web => WindowRole::Other,
+        MAIN_WINDOW_TITLE => WindowRole::Main,
+        STEAM_MENU_TITLE => WindowRole::SteamMenu,
+        _ => WindowRole::Other,
+    }
+}
+
+/// What is known about a target when RuSteam attaches to it.
+struct Window {
+    title: String,
+    role: WindowRole,
+    /// A web page whose cross-origin stylesheets are themed through the CSS domain.
+    web_palette: bool,
+}
+
 async fn attach(
     url: String,
-    title: String,
+    window: Window,
     port: u16,
     mut css: watch::Receiver<Css>,
     mut shutdown: watch::Receiver<bool>,
     bridge: Option<Arc<dyn Bridge>>,
 ) {
+    let Window {
+        title,
+        role,
+        web_palette,
+    } = window;
     if *shutdown.borrow() {
         return;
     }
-    let main_window = title == MAIN_WINDOW_TITLE;
     let mut session = match Session::connect(&url, port).await {
         Ok(session) => session,
         Err(e) => {
@@ -147,7 +181,7 @@ async fn attach(
 
     // The bridge exists only in the main window: the page can call `window.rusteamBridge(...)`.
     let (reply_tx, mut reply_rx) = mpsc::unbounded_channel::<String>();
-    let bridge = bridge.filter(|_| main_window);
+    let bridge = bridge.filter(|_| role == WindowRole::Main);
     if bridge.is_some() {
         for (method, params) in [
             ("Runtime.enable", json!({})),
@@ -160,16 +194,14 @@ async fn attach(
     }
 
     let current = css.borrow_and_update().clone();
-    match apply(
-        &mut session,
-        &mut script_id,
-        current.as_deref(),
-        main_window,
-    )
-    .await
-    {
+    match apply(&mut session, &mut script_id, current.as_deref(), role).await {
         Ok(()) => debug!(target = %title, "attached to target"),
         Err(e) => warn!(target = %title, error = %e, "could not apply CSS"),
+    }
+    let mut web = WebPalette::default();
+    if web_palette {
+        web.sync(&mut session, has_palette(current.as_deref()))
+            .await;
     }
 
     let mut css_fixed = false;
@@ -183,6 +215,7 @@ async fn attach(
                 if let Some(bridge) = &bridge {
                     dispatch_binding_call(bridge, &event, &reply_tx);
                 }
+                web.on_event(&mut session, &event).await;
             }
             Some(script) = reply_rx.recv() => {
                 if let Err(e) = session.evaluate(&script).await {
@@ -200,12 +233,16 @@ async fn attach(
                 // persistent script and storing its id would leave that script in the page for
                 // good. A stuck update is bounded by SHUTDOWN_GRACE in `run_at`.
                 if let Err(e) =
-                    apply(&mut session, &mut script_id, current.as_deref(), main_window).await
+                    apply(&mut session, &mut script_id, current.as_deref(), role).await
                 {
                     warn!(target = %title, error = %e, "could not update CSS");
                 }
+                if web_palette {
+                    web.sync(&mut session, has_palette(current.as_deref())).await;
+                }
             }
             _ = shutdown.changed() => {
+                web.stop(&mut session).await;
                 cleanup(&mut session, &mut script_id).await;
                 debug!(target = %title, "reverted");
                 return;
@@ -214,12 +251,20 @@ async fn attach(
     }
 }
 
+fn has_palette(payload: Option<&Payload>) -> bool {
+    payload.is_some_and(|p| {
+        p.palette
+            .as_ref()
+            .is_some_and(|palette| !palette.is_empty())
+    })
+}
+
 /// Deletes the previous registration, then both applies the new CSS and registers it for new documents.
 async fn apply(
     session: &mut Session,
     script_id: &mut Option<String>,
     payload: Option<&Payload>,
-    main_window: bool,
+    role: WindowRole,
 ) -> Result<(), CdpError> {
     forget_script(session, script_id).await;
 
@@ -231,7 +276,7 @@ async fn apply(
     let registration = session
         .call(
             "Page.addScriptToEvaluateOnNewDocument",
-            json!({ "source": persistent_source(payload, main_window)? }),
+            json!({ "source": persistent_source(payload, role)? }),
         )
         .await;
     match registration {
@@ -247,9 +292,7 @@ async fn apply(
         }
         Err(e) => return Err(e),
     }
-    session
-        .evaluate(&apply_source(payload, main_window)?)
-        .await?;
+    session.evaluate(&apply_source(payload, role)?).await?;
     Ok(())
 }
 
@@ -525,6 +568,27 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[test]
+    fn a_web_page_cannot_get_the_bridge_by_naming_itself_steam() {
+        use WindowRole::*;
+        let loopback = "https://steamloopback.host/index.html?x=1";
+        let blank = "about:blank?createflags=274";
+        assert_eq!(window_role("Steam", blank), Main);
+        assert_eq!(window_role("Steam", loopback), Main);
+        assert_eq!(window_role("Steam", "u1"), Main);
+        assert_eq!(window_role("Steam Root Menu", blank), SteamMenu);
+        for url in [
+            "https://steamcommunity.com/",
+            "https://store.steampowered.com/app/10",
+            "http://127.0.0.1/",
+            "https://steamloopback.host.evil.example/",
+        ] {
+            assert_eq!(window_role("Steam", url), Other, "{url}");
+            assert_eq!(window_role("Steam Root Menu", url), Other, "{url}");
+        }
+        assert_eq!(window_role("Library Supernav", blank), Other);
     }
 
     #[tokio::test]
