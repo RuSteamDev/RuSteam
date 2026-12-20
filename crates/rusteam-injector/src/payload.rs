@@ -439,6 +439,19 @@ mod tests {
                 "{key} must exist in all 6 languages"
             );
         }
+        let err_keys: Vec<&str> = UI_I18N
+            .lines()
+            .filter_map(|l| l.trim_start().split(':').next())
+            .filter(|k| k.starts_with("err_"))
+            .collect();
+        assert!(err_keys.len() >= 12 * 6);
+        for key in &err_keys {
+            assert_eq!(
+                err_keys.iter().filter(|k| *k == key).count(),
+                6,
+                "{key} must exist in all 6 languages"
+            );
+        }
         assert!(UI_MENU.trim_end().ends_with("})()"));
         assert!(!UI_MENU.contains("innerHTML"));
         assert!(UI_MOUNT.contains(I18N_MARKER));

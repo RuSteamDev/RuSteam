@@ -109,11 +109,16 @@
     }, 30000);
     window.rusteamBridge(JSON.stringify({ id, cmd, args: args === undefined ? null : args }));
   });
+  const errorText = (msg) => {
+    const sep = msg.indexOf('|');
+    const code = sep < 0 ? msg : msg.slice(0, sep);
+    return DICT.en['err_' + code] ? t('err_' + code, { detail: sep < 0 ? '' : msg.slice(sep + 1) }) : msg;
+  };
   ui.onReply = (id, ok, data) => {
     const p = ui.pending.get(id);
     if (!p) return;
     ui.pending.delete(id);
-    if (ok) p.resolve(data); else p.reject(new Error(String(data)));
+    if (ok) p.resolve(data); else p.reject(new Error(errorText(String(data))));
   };
 
   const sleepText = (s) => {

@@ -279,7 +279,7 @@ impl App {
                 "idle_only" => config.downloads.idle_only = value,
                 "backup_auto" => {
                     if value && config.backup.dir.is_none() {
-                        return Err("set the backup folder first".to_string());
+                        return Err("backup_dir_unset".to_string());
                     }
                     config.backup.auto = value;
                 }
@@ -477,7 +477,9 @@ mod tests {
             )
             .await
             .unwrap_err();
-        assert!(err.contains("backup folder"));
+        assert_eq!(err, "backup_dir_unset");
+        let i18n = include_str!("../../rusteam-injector/assets/i18n.js");
+        assert_eq!(i18n.matches(&format!("err_{err}:")).count(), 6);
         for args in [json!({ "code": "xx" }), json!({}), json!({ "code": 5 })] {
             assert!(app.dispatch("set_language", args).await.is_err());
         }

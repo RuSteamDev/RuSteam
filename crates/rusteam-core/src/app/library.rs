@@ -232,7 +232,7 @@ impl App {
                 .collect()
         };
         if selected.is_empty() {
-            return Err("run 'Find series' first and select at least one series".to_string());
+            return Err("no_series_selected".to_string());
         }
         let made = eval_in_steam_ui(self.port, &series::apply_script(&selected))
             .await
