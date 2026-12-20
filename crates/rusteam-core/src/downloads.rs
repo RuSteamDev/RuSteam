@@ -115,7 +115,7 @@ impl Planner {
 
     pub fn arm(&mut self, action: FinishAction, snapshot: Option<&Snapshot>) -> Result<(), String> {
         if !snapshot.is_some_and(Snapshot::active) {
-            return Err("there is no download right now; start a download first".to_string());
+            return Err("no_download".to_string());
         }
         self.countdown = None;
         self.armed = Some(Armed {

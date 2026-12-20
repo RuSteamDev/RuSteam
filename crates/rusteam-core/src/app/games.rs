@@ -66,7 +66,7 @@ fn open_url(args: &Value) -> Reply {
         .and_then(Value::as_str)
         .ok_or("missing url")?;
     if !url_openable(url) {
-        return Err("this URL cannot be opened".to_string());
+        return Err("url_not_openable".to_string());
     }
     std::process::Command::new("explorer.exe")
         .arg(url)
@@ -162,10 +162,8 @@ impl App {
         let this = Arc::clone(self);
         let (_, locations) = blocking(move || this.info_and_locations(app_id))
             .await??
-            .ok_or("PCGamingWiki has no save information for this game")?;
-        let first = locations
-            .first()
-            .ok_or("save folder not found (the game may not have created saves yet)")?;
+            .ok_or("no_pcgw_saves")?;
+        let first = locations.first().ok_or("no_save_folder")?;
         saves::open_in_explorer(first).map_err(|e| e.to_string())?;
         Ok(json!({ "opened": first.path }))
     }
@@ -173,12 +171,10 @@ impl App {
     /// Backs up the saves (shared path for the automatic backup on game exit and the manual button).
     pub(crate) fn backup_game(&self, app_id: u32) -> Result<PathBuf, String> {
         let (dir, keep) = self.backup_settings();
-        let dir = dir.ok_or("backup folder is not set")?;
-        let (_, locations) = self
-            .info_and_locations(app_id)?
-            .ok_or("PCGamingWiki has no save information for this game")?;
+        let dir = dir.ok_or("backup_dir_unset")?;
+        let (_, locations) = self.info_and_locations(app_id)?.ok_or("no_pcgw_saves")?;
         if locations.is_empty() {
-            return Err("no saves found to back up".to_string());
+            return Err("no_saves_to_back_up".to_string());
         }
         let mut avoid: Vec<PathBuf> = locations.iter().map(|l| l.path.clone()).collect();
         avoid.extend(anticheat::find_install_dir(&self.steam, app_id));
@@ -205,23 +201,18 @@ impl App {
         if restart::running_game_id() == Some(app_id)
             || crate::sleep::current_game() == Some(app_id)
         {
-            return Err(
-                "saves are not restored while the game is running; close the game first"
-                    .to_string(),
-            );
+            return Err("game_running_restore".to_string());
         }
         let (dir, _) = self.backup_settings();
-        let dir = dir.ok_or("backup folder is not set")?;
+        let dir = dir.ok_or("backup_dir_unset")?;
         let this = Arc::clone(self);
         let report = blocking(move || -> Result<saves::RestoreReport, String> {
             // Only listed backups: a name coming from the page is never turned into a path.
             let backup = saves::list_backups(&dir, app_id)
                 .into_iter()
                 .find(|b| b.name == name)
-                .ok_or("backup not found")?;
-            let (_, locations) = this
-                .info_and_locations(app_id)?
-                .ok_or("PCGamingWiki has no save information for this game")?;
+                .ok_or("backup_not_found")?;
+            let (_, locations) = this.info_and_locations(app_id)?.ok_or("no_pcgw_saves")?;
             saves::restore_backup(app_id, &backup.path, &locations, &dir, SystemTime::now())
                 .map_err(|e| e.to_string())
         })
@@ -239,10 +230,10 @@ impl App {
         if let Some(dir) = &dir {
             saves::validate_backup_dir(dir, &[self.steam.root().to_path_buf()])
                 .map_err(|e| e.to_string())?;
-            std::fs::create_dir_all(dir).map_err(|e| format!("could not create folder: {e}"))?;
+            std::fs::create_dir_all(dir).map_err(|e| format!("folder_create_failed|{e}"))?;
             // Writability test.
             let probe = dir.join(".rusteam-write-test");
-            std::fs::write(&probe, b"").map_err(|e| format!("cannot write to folder: {e}"))?;
+            std::fs::write(&probe, b"").map_err(|e| format!("folder_not_writable|{e}"))?;
             let _ = std::fs::remove_file(probe);
         }
         self.update_config(|config| {
@@ -330,9 +321,7 @@ impl App {
     /// Restarts Steam (with the saved flags). The reply returns immediately; the page goes away anyway when Steam closes.
     fn restart_steam(&self) -> Reply {
         if let Some(app_id) = restart::running_game_id() {
-            return Err(format!(
-                "a game is running (appid {app_id}); Steam was not restarted"
-            ));
+            return Err(format!("game_running_restart|{app_id}"));
         }
         let steam = self.steam.clone();
         let args = self.config().launch.steam_args();

@@ -424,9 +424,30 @@ mod tests {
                 n + 1
             );
         }
-        for key in ["onb_text:", "onb_open:", "onb_ok:"] {
+        for key in [
+            "onb_text:",
+            "onb_open:",
+            "onb_ok:",
+            "nav_general:",
+            "nav_themes:",
+            "nav_perf:",
+            "nav_library:",
+        ] {
             assert_eq!(
                 UI_I18N.matches(key).count(),
+                6,
+                "{key} must exist in all 6 languages"
+            );
+        }
+        let err_keys: Vec<&str> = UI_I18N
+            .lines()
+            .filter_map(|l| l.trim_start().split(':').next())
+            .filter(|k| k.starts_with("err_"))
+            .collect();
+        assert!(err_keys.len() >= 12 * 6);
+        for key in &err_keys {
+            assert_eq!(
+                err_keys.iter().filter(|k| *k == key).count(),
                 6,
                 "{key} must exist in all 6 languages"
             );
@@ -443,6 +464,8 @@ mod tests {
         assert!(!ui_mount_source().contains("__UI_VERSION__"));
         // Dynamic content must not be inserted via innerHTML.
         assert!(!UI_MOUNT.contains("innerHTML"));
+        // The panel lives in a popup window with its own DOM classes, so `instanceof` checks fail silently.
+        assert!(!UI_MOUNT.contains("instanceof"));
     }
 
     fn sample_palette() -> Palette {
