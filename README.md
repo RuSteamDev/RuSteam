@@ -26,6 +26,7 @@ No Electron · No bundled Chromium · Never touches game processes · 100% free 
 ## Contents
 
 - [What is RuSteam?](#what-is-rusteam)
+- [Screenshots](#screenshots)
 - [Features](#features)
 - [Installation](#installation)
 - [Uninstalling](#uninstalling)
@@ -64,6 +65,20 @@ the Steam interface only: a **RuSteam** entry in Steam's top-left menu, themes, 
 | Games are never touched | No DLL injection, no memory access, no hooks. Game processes and game files are left alone. |
 | Free and open source | No ads, no subscriptions, no paywalls. Licensed under GPL-3.0-only. |
 | Transparent and reversible | Everything RuSteam changes can be undone from the panel or by the uninstaller. |
+
+---
+
+## Screenshots
+
+The same Steam library, before and after a theme (the palette engine recolors Steam live, nothing is restarted):
+
+| Default Steam | AMOLED Black | 2004 (army green) |
+| :-: | :-: | :-: |
+| ![Default Steam](docs/img/theme-default.png) | ![AMOLED Black theme](docs/img/theme-amoled-black.png) | ![2004 army green theme](docs/img/theme-2004.png) |
+
+The settings panel opens in its own Steam window from **Steam → RuSteam**, with a Steam-Settings-style sidebar (General / Status, Themes & Custom CSS, Performance & Sleep Mode, Library & Tools):
+
+![RuSteam settings panel](docs/img/panel-sidebar.png)
 
 ---
 
@@ -194,6 +209,9 @@ Measured on one PC (Windows 10, Steam build 1797451042). Numbers indicate direct
 
 The Steam interface normally uses about **900–1000 MB of private memory** (≈ 800 MB resident) across 7–8 `steamwebhelper` processes. RuSteam could **not** bring that down to 300–450 MB; here is what works and what does not:
 
+<details>
+<summary>What works and what does not (measurements)</summary>
+
 | Method | Result |
 | :-- | :-- |
 | **Sleep Mode**: per-process working-set limit + EcoQoS while a game runs | ✅ Physical memory ≈ 476 → ≈ 86 MB. Private commit does not drop (Windows pages the rest out). Removed when the game exits or RuSteam quits. Only Steam's own `steamwebhelper.exe` processes are touched. |
@@ -202,6 +220,8 @@ The Steam interface normally uses about **900–1000 MB of private memory** (≈
 | **Clean memory** button | ≈ 0–90 MB, varies. |
 | `-cef-disable-gpu-compositing` (optional launch flag) | 🧪 Honored by Steam. GPU process ≈ 224 → 107 MB and lower private memory, but higher resident memory; CPU impact not conclusively measured. Off by default. |
 | `--renderer-process-limit=2` | ❌ Steam does not forward this flag. |
+
+</details>
 
 ---
 
@@ -222,7 +242,7 @@ sat = 1.00
 ```
 
 Bundled themes: `amoled-black`, `midnight-purple`, `neon`, `army-green-2004`, `dark-grey-2010`, `blue-black-2013`, `red-black`, `forest-green`, `sunset`, `arctic-teal`, `crimson-dusk`, `desert-sand` and the CSS example `example-hue-shift`.
-Select one under **RUSTEAM → Themes**. Your own themes go in `themes\<name>\` next to `config.toml` (`%APPDATA%\rusteam\RuSteam\config\themes` for the installed version):
+Select one under **Steam → RuSteam → Themes & Custom CSS**. Your own themes go in `themes\<name>\` next to `config.toml` (`%APPDATA%\rusteam\RuSteam\config\themes` for the installed version):
 
 ```text
 themes\my-theme\
@@ -240,6 +260,9 @@ With `[theme] hot_reload = true`, saving a file updates Steam instantly; a broke
 
 `config.toml` is created on first run. Location, in order of priority: `RUSTEAM_CONFIG_DIR`; next to the exe in portable mode; `%APPDATA%\rusteam\RuSteam\config\config.toml`.
 Missing keys fall back to defaults. Most settings can also be changed from the panel.
+
+<details>
+<summary>Full <code>config.toml</code> reference</summary>
 
 ```toml
 [general]
@@ -289,6 +312,8 @@ idle_minutes = 5
 apps = []                         # frozen games (managed from the panel)
 ```
 
+</details>
+
 **Version lock.** RuSteam only injects into Steam builds it has been tested on (currently `1794536281` and `1797451042`). When Steam updates to an unknown build, RuSteam removes everything it injected and `rusteam.exe` asks **"Try anyway?"**; answering yes adds the build to `allowed_builds`. Use `mode = "warn"` to be warned but continue, or `"off"` to disable the check.
 
 **Environment variables:** `RUSTEAM_CONFIG_DIR` overrides the config folder; `RUST_LOG` overrides the log level.
@@ -298,6 +323,9 @@ apps = []                         # frozen games (managed from the panel)
 ## Command line
 
 `rusteam.exe` is the normal, console-less app. `rusteam-core.exe` is the developer / advanced CLI:
+
+<details>
+<summary>All commands</summary>
 
 | Command | What it does |
 | :-- | :-- |
@@ -310,6 +338,8 @@ apps = []                         # frozen games (managed from the panel)
 | `anticheat APPID` | Show the anti-cheat status RuSteam sees for a game. |
 | `cleanup` | Undo everything RuSteam changed (used by the uninstaller). |
 | `help` | Show the command list. |
+
+</details>
 
 ---
 
