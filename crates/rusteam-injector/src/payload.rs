@@ -424,7 +424,15 @@ mod tests {
                 n + 1
             );
         }
-        for key in ["onb_text:", "onb_open:", "onb_ok:"] {
+        for key in [
+            "onb_text:",
+            "onb_open:",
+            "onb_ok:",
+            "nav_general:",
+            "nav_themes:",
+            "nav_perf:",
+            "nav_library:",
+        ] {
             assert_eq!(
                 UI_I18N.matches(key).count(),
                 6,

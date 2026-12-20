@@ -22,10 +22,18 @@
   #rusteam-panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2147483000; overflow-y: auto;
     background: #171d25; color: #c7d5e0; font-family: "Motiva Sans", Arial, sans-serif; font-size: 14px; }
   #rusteam-panel * { box-sizing: border-box; }
-  #rusteam-panel .rs-wrap { max-width: 980px; margin: 0 auto; padding: 24px 28px 48px; }
+  #rusteam-panel .rs-wrap { max-width: 1100px; margin: 0 auto; padding: 24px 28px 48px; }
   #rusteam-panel h1 { font-size: 26px; font-weight: 600; color: #fff; margin: 0 0 4px; }
   #rusteam-panel .rs-sub { color: #8f98a0; margin-bottom: 20px; }
-  #rusteam-panel .rs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  #rusteam-panel .rs-body { display: flex; gap: 20px; align-items: flex-start; }
+  #rusteam-panel .rs-nav { flex: none; width: 210px; position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; }
+  #rusteam-panel .rs-nav button { text-align: left; background: none; border: 0; border-left: 3px solid transparent; color: #8f98a0;
+    padding: 10px 12px; font: inherit; cursor: pointer; }
+  #rusteam-panel .rs-nav button:hover { color: #fff; background: rgba(255,255,255,.05); }
+  #rusteam-panel .rs-nav button.on { color: #fff; background: #1b2838; border-left-color: #1a9fff; }
+  #rusteam-panel .rs-main { flex: 1; min-width: 0; }
+  #rusteam-panel .rs-grid { display: none; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  #rusteam-panel .rs-grid.on { display: grid; }
   #rusteam-panel .rs-card { background: #1b2838; border-radius: 4px; padding: 16px 18px; }
   #rusteam-panel .rs-card.wide { grid-column: 1 / -1; }
   #rusteam-panel h2 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #8bc5ff; margin: 0 0 12px; font-weight: 600; }
@@ -262,6 +270,8 @@
     return card;
   };
 
+  let activeTab = 'general';
+
   const build = async () => {
     await ensureLang();
     const [status, settings, themes, memory] = await Promise.all([
@@ -405,10 +415,33 @@
       catch (err) { showError(err); }
     });
 
+    const tabs = [
+      ['general', 'nav_general', [languageCard(), statusCard]],
+      ['themes', 'nav_themes', [themeCard]],
+      ['perf', 'nav_perf', [perfCard, memBox, downloadCard, launchCard]],
+      ['library', 'nav_library', [seriesCard]],
+    ];
+    const buttons = [];
+    const grids = [];
+    const selectTab = (id) => {
+      activeTab = id;
+      buttons.forEach(([tid, b]) => { b.classList.toggle('on', tid === id); b.setAttribute('aria-current', String(tid === id)); });
+      grids.forEach(([tid, g]) => g.classList.toggle('on', tid === id));
+    };
+    for (const [id, key, cards] of tabs) {
+      const b = h('button', { type: 'button' }, t(key));
+      b.addEventListener('click', () => selectTab(id));
+      buttons.push([id, b]);
+      grids.push([id, h('div', { class: 'rs-grid' }, ...cards)]);
+    }
+    selectTab(activeTab);
+
     return h('div', { class: 'rs-wrap' },
       h('h1', null, t('title')), h('div', { class: 'rs-sub' }, t('subtitle')),
       errorBox,
-      h('div', { class: 'rs-grid' }, languageCard(), statusCard, perfCard, memBox, downloadCard, seriesCard, launchCard, themeCard));
+      h('div', { class: 'rs-body' },
+        h('nav', { class: 'rs-nav' }, ...buttons.map(([, b]) => b)),
+        h('div', { class: 'rs-main' }, ...grids.map(([, g]) => g))));
   };
 
   const positionPanel = () => {
@@ -477,6 +510,7 @@
   const openPanel = async () => {
     if (open) return;
     open = true;
+    activeTab = 'general';
     if (onboard) finishOnboarding();
     panel = h('div', { id: 'rusteam-panel' }, h('div', { class: 'rs-wrap' }, h('div', { class: 'rs-sub' }, t('loading'))));
     popup = createPopup();
