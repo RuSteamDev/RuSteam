@@ -4,6 +4,19 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-20
+
+### Added
+- The settings panel has a Steam-Settings-style left sidebar with four sections: General / Status, Themes & Custom CSS, Performance & Sleep Mode, and Library & Tools (labels in all six languages). It opens on General each time
+- README: screenshots of themes, the panel, the Game tools window and Task Manager, and collapsible `config.toml`, command-line and measurement sections
+
+### Changed
+- Errors with a fixed meaning (no backup folder set, no saves found, no download running, game running while restoring or restarting, and similar) are now translated in all six languages. The service sends a short code (optionally `code|detail`) and the interface maps it to a `err_*` text; unknown messages are shown unchanged
+- Turkish: "Potato Modu" is now "Patates Modu"
+
+### Fixed
+- Choosing a theme in the settings panel did nothing: the panel lives in its own window, so the `instanceof HTMLInputElement` check always failed and the theme was never applied. Themes can be selected from the panel again
+
 ## [0.1.2] - 2026-12-19
 
 ### Added
