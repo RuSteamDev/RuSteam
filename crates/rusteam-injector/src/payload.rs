@@ -464,6 +464,8 @@ mod tests {
         assert!(!ui_mount_source().contains("__UI_VERSION__"));
         // Dynamic content must not be inserted via innerHTML.
         assert!(!UI_MOUNT.contains("innerHTML"));
+        // The panel lives in a popup window with its own DOM classes, so `instanceof` checks fail silently.
+        assert!(!UI_MOUNT.contains("instanceof"));
     }
 
     fn sample_palette() -> Palette {

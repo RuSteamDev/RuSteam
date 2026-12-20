@@ -415,7 +415,7 @@
     const themeCard = section(t('card_themes'), ...themeRows,
       h('div', { class: 'rs-note' }, t('th_dir', { dir: themes.dir })));
     themeCard.addEventListener('change', async (e) => {
-      if (!(e.target instanceof HTMLInputElement) || e.target.name !== 'rs-theme') return;
+      if (e.target.name !== 'rs-theme') return;
       try { await call('set_theme', { name: e.target.value === '' ? null : e.target.value }); }
       catch (err) { showError(err); }
     });
