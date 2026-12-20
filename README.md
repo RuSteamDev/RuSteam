@@ -76,9 +76,28 @@ The same Steam library, before and after a theme (the palette engine recolors St
 | :-: | :-: | :-: |
 | ![Default Steam](docs/img/theme-default.png) | ![AMOLED Black theme](docs/img/theme-amoled-black.png) | ![2004 army green theme](docs/img/theme-2004.png) |
 
+<details>
+<summary>More bundled themes</summary>
+
+| Midnight Purple | Red Black | Neon |
+| :-: | :-: | :-: |
+| ![Midnight Purple theme](docs/img/gallery-midnight-purple.png) | ![Red Black theme](docs/img/gallery-red-black.png) | ![Neon theme](docs/img/gallery-neon.png) |
+
+| Sunset | Forest Green | Arctic Teal |
+| :-: | :-: | :-: |
+| ![Sunset theme](docs/img/gallery-sunset.png) | ![Forest Green theme](docs/img/gallery-forest-green.png) | ![Arctic Teal theme](docs/img/gallery-arctic-teal.png) |
+
+</details>
+
 The settings panel opens in its own Steam window from **Steam → RuSteam**, with a Steam-Settings-style sidebar (General / Status, Themes & Custom CSS, Performance & Sleep Mode, Library & Tools):
 
 ![RuSteam settings panel](docs/img/panel-sidebar.png)
+
+The **Game tools** button on every game page opens technical info from PCGamingWiki, saves, update freezing and artwork. Freezing is refused for games with anti-cheat (AC Safe Mode):
+
+| Technical info | Updates (anti-cheat game) |
+| :-: | :-: |
+| ![Game tools: technical info](docs/img/tools-technical.png) | ![Game tools: updates](docs/img/tools-updates.png) |
 
 ---
 
@@ -208,6 +227,14 @@ There is no "zero risk" guarantee: anti-cheat systems and Steam's rules can chan
 Measured on one PC (Windows 10, Steam build 1797451042). Numbers indicate direction, not guarantees. Details: [`docs/findings.md`](docs/findings.md).
 
 The Steam interface normally uses about **900–1000 MB of private memory** (≈ 800 MB resident) across 7–8 `steamwebhelper` processes. RuSteam could **not** bring that down to 300–450 MB; here is what works and what does not:
+
+**Trim memory when hidden** (optional, off by default) frees the Steam interface's physical memory while its window is minimized or in the tray. Measured on the same PC (8 `steamwebhelper` processes; the same counters Task Manager shows):
+
+| Steam window visible | Steam window minimized |
+| :-: | :-: |
+| ![Memory card, window visible: 535 MB physical](docs/img/ram-before.png) | ![Memory card, window minimized: 77 MB physical](docs/img/ram-after.png) |
+
+Only physical memory (working set) drops; private commit stays about the same, and the working set grows back after you open the window again.
 
 <details>
 <summary>What works and what does not (measurements)</summary>
