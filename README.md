@@ -236,6 +236,14 @@ The Steam interface normally uses about **900–1000 MB of private memory** (≈
 
 Only physical memory (working set) drops; private commit stays about the same, and the working set grows back after you open the window again.
 
+Real Task Manager captures (Windows 10, Turkish UI; the **Steam Client WebHelper** group, one sample each, so treat them as illustrations, not benchmarks):
+
+| Performance options all off | Potato Mode, no animations and no autoplay video on | Game running, Sleep Mode active |
+| :-: | :-: | :-: |
+| ![Task Manager, options off: 19.2% CPU, 428.5 MB](docs/img/taskmgr-1.png) | ![Task Manager, options on: 1.4% CPU, 428.7 MB](docs/img/taskmgr-2.png) | ![Task Manager, game running with Sleep Mode: 117.6 MB](docs/img/taskmgr-3.png) |
+
+The performance options lower the interface's **CPU** use (19.2% → 1.4% here) but not its memory (428.5 → 428.7 MB). **Sleep Mode** is what shrinks memory, and only while a game runs (428 → 118 MB here).
+
 <details>
 <summary>What works and what does not (measurements)</summary>
 
