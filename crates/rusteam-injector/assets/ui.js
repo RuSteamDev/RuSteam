@@ -528,7 +528,8 @@
   };
 
   const positionPanel = () => {
-    if (!panel || !nav || popup) return;
+    if (!panel || popup) return;
+    if (!nav) { panel.style.top = '70px'; return; }
     const r = nav.getBoundingClientRect();
     panel.style.top = Math.max(r.bottom, 0) + 'px';
   };

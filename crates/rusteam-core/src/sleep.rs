@@ -157,8 +157,7 @@ pub async fn run<E: Env + Send + Sync, T: Tune + Send>(
             skipped = None;
         }
 
-        let state = if sleeping_wanted {
-            let app_id = game.expect("sleeping_wanted requires a game");
+        let state = if let Some(app_id) = game.filter(|_| sleeping_wanted) {
             if engaged_game == Some(app_id) {
                 // Also catch newly spawned UI processes.
                 tuner.apply_hard_cap(settings.cap_mb);
@@ -207,7 +206,8 @@ pub async fn run<E: Env + Send + Sync, T: Tune + Send>(
                         skipped = Some((app_id, state.clone()));
                         state
                     }
-                    AcStatus::NoneFound => unreachable!("NoneFound allows intervention"),
+                    // Handled by the guard above; if that ever changes, doing nothing is the safe side.
+                    AcStatus::NoneFound => SleepState::Idle,
                 }
             }
         } else if settings.trim_hidden && game.is_none() {

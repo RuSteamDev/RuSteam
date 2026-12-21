@@ -19,6 +19,16 @@ warnings may fade over weeks rather than instantly. It is still the proper fix, 
 3. **Self-signed certificates do not help users.** Windows and Defender do not trust them, so they are only useful for
    testing the signing pipeline on your own machine.
 
+## Signing in CI (SignPath)
+
+`.github/workflows/release.yml` has three steps that sign the installer with SignPath and rewrite `SHA256SUMS.txt` from the
+signed file. They are skipped until you set the repository **variable** `SIGNPATH_ORGANIZATION_ID` and the **secret**
+`SIGNPATH_API_TOKEN`, and the SignPath project uses the slugs `rusteam` and `release-signing` (change them in the workflow if
+yours differ). The in-app updater requires this signature (signer: SignPath Foundation), so it only works for signed releases.
+
+Only the installer is signed in CI today. The two-stage flow (sign `rusteam.exe` and `rusteam-core.exe`, build the installer
+around them, then sign the installer) needs `scripts/dist.ps1` split in two and is not done yet.
+
 ## Signing a local build
 
 `scripts/dist.ps1` signs the executables and the installer (the uninstaller is a copy of it) when a certificate file is provided:
