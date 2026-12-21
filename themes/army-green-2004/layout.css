@@ -1,0 +1,36 @@
+/* 2004 VGUI geometry: square corners, raised/sunken bevels, compact rows.
+   Steam's own class names are per-build hashes, so only the stable Dialog* classes and
+   attribute-substring selectors are used. Colors come from the palette in theme.toml. */
+*, *::before, *::after {
+  border-radius: 0 !important;
+}
+
+.DialogButton, .DialogDropDown, .DialogDropDown_CurrentDisplay {
+  border: 1px solid !important;
+  border-color: rgba(255, 255, 255, 0.30) rgba(0, 0, 0, 0.60) rgba(0, 0, 0, 0.60) rgba(255, 255, 255, 0.30) !important;
+  box-shadow: none !important;
+  background-image: none !important;
+}
+.DialogButton:active {
+  border-color: rgba(0, 0, 0, 0.60) rgba(255, 255, 255, 0.30) rgba(255, 255, 255, 0.30) rgba(0, 0, 0, 0.60) !important;
+}
+
+.DialogInput, .DialogInput_Wrapper, .SliderControl {
+  border: 1px solid !important;
+  border-color: rgba(0, 0, 0, 0.60) rgba(255, 255, 255, 0.30) rgba(255, 255, 255, 0.30) rgba(0, 0, 0, 0.60) !important;
+  box-shadow: none !important;
+}
+
+/* shortcut: best-effort selectors for the library list (hashed class names), verify on a live client. */
+[class*="gamelistentry" i], [class*="GameListEntry"] {
+  min-height: 20px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  line-height: 20px !important;
+}
+
+::-webkit-scrollbar { width: 16px; height: 16px; }
+::-webkit-scrollbar-thumb {
+  border: 1px solid !important;
+  border-color: rgba(255, 255, 255, 0.30) rgba(0, 0, 0, 0.60) rgba(0, 0, 0, 0.60) rgba(255, 255, 255, 0.30) !important;
+}

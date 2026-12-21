@@ -1,0 +1,27 @@
+/* 2010 geometry: square corners, thin bevelled borders, flat fills, compact rows.
+   Steam's own class names are per-build hashes, so only the stable Dialog* classes and
+   attribute-substring selectors are used. Colors come from the palette in theme.toml. */
+*, *::before, *::after {
+  border-radius: 0 !important;
+}
+
+.DialogButton, .DialogDropDown, .DialogDropDown_CurrentDisplay {
+  border: 1px solid !important;
+  border-color: rgba(255, 255, 255, 0.18) rgba(0, 0, 0, 0.50) rgba(0, 0, 0, 0.50) rgba(255, 255, 255, 0.18) !important;
+  box-shadow: none !important;
+}
+
+.DialogInput, .DialogInput_Wrapper, .SliderControl {
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: none !important;
+}
+
+/* shortcut: best-effort selectors for the library list (hashed class names), verify on a live client. */
+[class*="gamelistentry" i], [class*="GameListEntry"] {
+  min-height: 22px !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  line-height: 22px !important;
+}
+
+::-webkit-scrollbar { width: 12px; height: 12px; }
