@@ -5,7 +5,7 @@
   if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
   if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
   /* Remove leftovers (panel, style, and the tab of RuSteam 0.1.1 and older) from a previous RuSteam that exited abruptly. */
-  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal, #rusteam-onboard, #rusteam-toast').forEach((e) => e.remove());
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update').forEach((e) => e.remove());
   removeStale();
   const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
   const cleanups = [];
@@ -68,6 +68,17 @@
   #rusteam-onboard .rs-onb-btns { display: flex; gap: 8px; margin-top: 12px; }
   #rusteam-onboard button { border: 0; border-radius: 2px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: #fff; background: #3d4450; }
   #rusteam-onboard button.rs-onb-main { background: linear-gradient(90deg, #06bfff, #2d73ff); }
+  #rusteam-update { position: fixed; right: 18px; top: 70px; z-index: 2147483500; width: 320px; box-sizing: border-box;
+    background: #1b2838; color: #c7d5e0; border: 1px solid #1a9fff; border-radius: 4px; padding: 14px 16px;
+    font-family: "Motiva Sans", Arial, sans-serif; font-size: 13px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
+  #rusteam-update b { display: block; color: #fff; font-size: 14px; margin-bottom: 6px; }
+  #rusteam-update .rs-upd-links { display: flex; gap: 14px; margin-top: 8px; }
+  #rusteam-update .rs-upd-link { background: none; border: 0; padding: 0; color: #1a9fff; cursor: pointer; font-size: 12px; text-decoration: underline; }
+  #rusteam-update .rs-upd-msg { margin-top: 8px; color: #ffc82c; }
+  #rusteam-update .rs-upd-btns { display: flex; gap: 8px; margin-top: 12px; }
+  #rusteam-update .rs-upd-btns button { border: 0; border-radius: 2px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: #fff; background: #3d4450; }
+  #rusteam-update .rs-upd-btns button.rs-upd-main { background: linear-gradient(90deg, #06bfff, #2d73ff); }
+  #rusteam-update .rs-upd-btns button:disabled { opacity: .5; cursor: default; }
   #rusteam-toast { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 2147483600; background: #1b2838;
     color: #fff; border: 1px solid #1a9fff; border-radius: 4px; padding: 10px 16px; font: 14px "Motiva Sans", Arial, sans-serif;
     box-shadow: 0 4px 20px rgba(0,0,0,.7); }
@@ -484,8 +495,11 @@
       h('div', { class: 'rs-desc' }, t('fb_desc')),
       h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, feedbackButton('bug', 'fb_bug'), feedbackButton('feature', 'fb_feature')));
 
+    const updatesCard = section(t('card_updates'),
+      toggleRow(t('upd_opt'), t('upd_opt_desc'), 'update_check', settings.update_check));
+
     const tabs = [
-      ['general', 'nav_general', [languageCard(), statusCard, shortcutsCard, feedbackCard]],
+      ['general', 'nav_general', [languageCard(), statusCard, updatesCard, shortcutsCard, feedbackCard]],
       ['themes', 'nav_themes', [themeCard]],
       ['perf', 'nav_perf', [perfCard, memBox, downloadCard, launchCard]],
       ['library', 'nav_library', [seriesCard]],
@@ -550,6 +564,50 @@
     document.body.append(onboard);
     renderOnboarding();
     positionOnboarding();
+  };
+
+  /* ---- Update notice: asked once per start; nothing is downloaded until the user presses Update ---- */
+  let updateBox = null;
+  let updateInfo = null;
+  let updateCurrent = '';
+  let updateMsg = '';
+  let updateBusy = false;
+  let updateChecked = false;
+  const hideUpdate = () => { if (updateBox) { updateBox.remove(); updateBox = null; } };
+  const openUpdateLink = (which) => {
+    call('update_link', { which }).catch((e) => { updateMsg = e.message; renderUpdate(); });
+  };
+  const installUpdate = async () => {
+    updateBusy = true; updateMsg = t('upd_working'); renderUpdate();
+    try { await call('update_install'); updateMsg = t('upd_started'); }
+    catch (e) { updateMsg = e.message; }
+    updateBusy = false; renderUpdate();
+  };
+  const renderUpdate = () => {
+    if (!updateBox || !updateInfo) return;
+    updateBox.replaceChildren(
+      h('b', null, t('upd_title')),
+      h('div', null, t('upd_text', { version: updateInfo.version, current: updateCurrent })),
+      h('div', { class: 'rs-upd-links' },
+        h('button', { class: 'rs-upd-link', type: 'button', onclick: () => openUpdateLink('release') }, t('upd_release')),
+        h('button', { class: 'rs-upd-link', type: 'button', onclick: () => openUpdateLink('diff') }, t('upd_diff'))),
+      updateMsg ? h('div', { class: 'rs-upd-msg' }, updateMsg) : null,
+      h('div', { class: 'rs-upd-btns' },
+        h('button', { class: 'rs-upd-main', type: 'button', disabled: updateBusy, onclick: installUpdate }, t('upd_update')),
+        h('button', { type: 'button', disabled: updateBusy, onclick: hideUpdate }, t('upd_later'))));
+  };
+  const checkUpdate = async () => {
+    if (updateChecked || destroyed) return;
+    updateChecked = true;
+    try {
+      const r = await call('update_status');
+      if (!r.available || destroyed) return;
+      updateInfo = r.info;
+      updateCurrent = r.current;
+      updateBox = h('div', { id: 'rusteam-update', role: 'dialog' });
+      document.body.append(updateBox);
+      renderUpdate();
+    } catch (e) { /* the notice is optional */ }
   };
 
   /* The panel lives in its own Steam window: Community, Profile and Store pages are native views that cover
@@ -635,6 +693,7 @@
   const refreshLanguage = async () => {
     if (open && panel) await renderPanel();
     renderOnboarding();
+    renderUpdate();
     refreshGameToolsLanguage();
   };
 
@@ -660,7 +719,7 @@
 
   const loadLanguageWithRetry = (attempt) => {
     ensureLang().then(() => {
-      if (langLoaded) { refreshGameToolsLanguage(); showOnboarding(); }
+      if (langLoaded) { refreshGameToolsLanguage(); showOnboarding(); checkUpdate(); }
       else if (attempt < 8) setTimeout(() => loadLanguageWithRetry(attempt + 1), 1500);
     });
   };
@@ -698,6 +757,7 @@
     closePanel();
     stopGameTools();
     hideOnboarding();
+    hideUpdate();
     clearTimeout(toastTimer);
     if (toast) { toast.remove(); toast = null; }
     if (finishTimer) { clearInterval(finishTimer); finishTimer = null; }

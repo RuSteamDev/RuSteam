@@ -437,6 +437,10 @@ mod tests {
             "toast_on:",
             "card_feedback:",
             "fb_desc:",
+            "card_updates:",
+            "upd_title:",
+            "upd_text:",
+            "upd_started:",
         ] {
             assert_eq!(
                 UI_I18N.matches(key).count(),

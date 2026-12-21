@@ -26,6 +26,7 @@ pub mod sleep;
 pub mod state;
 pub mod steam;
 pub mod theme;
+pub mod update;
 pub mod winproc;
 
 pub use config::Config;
