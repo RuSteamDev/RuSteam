@@ -85,7 +85,10 @@
 
   /* Called after the language changed or was loaded: relabel the button and re-render an open window. */
   function refreshGameToolsLanguage() {
-    if (gameBtn) gameBtn.textContent = t('gt_button');
+    if (gameBtn) {
+      gameBtn.textContent = t('gt_button');
+      gameBtn.title = shortcuts && parseCombo(shortcuts.game_tools) ? shortcuts.game_tools : '';
+    }
     if (modal && modalApp) openGameModal(modalApp);
   }
 

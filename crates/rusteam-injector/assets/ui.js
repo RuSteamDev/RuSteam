@@ -5,7 +5,7 @@
   if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
   if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
   /* Remove leftovers (panel, style, and the tab of RuSteam 0.1.1 and older) from a previous RuSteam that exited abruptly. */
-  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal, #rusteam-onboard').forEach((e) => e.remove());
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal, #rusteam-onboard, #rusteam-toast').forEach((e) => e.remove());
   removeStale();
   const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
   const cleanups = [];
@@ -68,6 +68,9 @@
   #rusteam-onboard .rs-onb-btns { display: flex; gap: 8px; margin-top: 12px; }
   #rusteam-onboard button { border: 0; border-radius: 2px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: #fff; background: #3d4450; }
   #rusteam-onboard button.rs-onb-main { background: linear-gradient(90deg, #06bfff, #2d73ff); }
+  #rusteam-toast { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 2147483600; background: #1b2838;
+    color: #fff; border: 1px solid #1a9fff; border-radius: 4px; padding: 10px 16px; font: 14px "Motiva Sans", Arial, sans-serif;
+    box-shadow: 0 4px 20px rgba(0,0,0,.7); }
   [data-rs-dim] { color: rgb(220, 222, 223) !important; }
   [data-rs-dim]::after { display: none !important; }
   `;
@@ -246,6 +249,52 @@
     } catch (e) { /* the service may have exited */ }
   };
 
+  /* ---- Keyboard shortcuts: set under [shortcuts] in config.toml, always with Ctrl or Alt plus one letter or digit ---- */
+  let shortcuts = null;
+  let toast = null;
+  let toastTimer = null;
+  const parseCombo = (text) => {
+    if (typeof text !== 'string' || !text) return null;
+    const combo = { ctrl: false, alt: false, shift: false, key: '' };
+    for (const part of text.split('+').map((p) => p.trim().toLowerCase())) {
+      if (part === 'ctrl' || part === 'control') combo.ctrl = true;
+      else if (part === 'alt') combo.alt = true;
+      else if (part === 'shift') combo.shift = true;
+      else if (part.length === 1 && !combo.key) combo.key = part;
+      else return null;
+    }
+    return (combo.ctrl || combo.alt) && combo.key ? combo : null;
+  };
+  const comboMatches = (e, c) => e.ctrlKey === c.ctrl && e.altKey === c.alt && e.shiftKey === c.shift && !e.metaKey
+    && (String(e.key).toLowerCase() === c.key || e.code === 'Key' + c.key.toUpperCase() || e.code === 'Digit' + c.key);
+  const showToast = (text) => {
+    if (!toast) { toast = h('div', { id: 'rusteam-toast', role: 'status' }); (document.body || document.documentElement).append(toast); }
+    toast.textContent = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { if (toast) { toast.remove(); toast = null; } }, 2500);
+  };
+  const quickToggle = async (key, label) => {
+    try {
+      const on = !(await call('settings'))[key];
+      await call('set_setting', { key, value: on });
+      showToast(label + ': ' + t(on ? 'toast_on' : 'toast_off'));
+      if (open && panel) renderPanel();
+    } catch (e) { showToast(e.message || String(e)); }
+  };
+  const runShortcut = (e) => {
+    if (!shortcuts) return;
+    const actions = [
+      [shortcuts.panel, () => toggle()],
+      [shortcuts.potato_mode, () => quickToggle('potato_mode', t('potato'))],
+      [shortcuts.sleep_mode, () => quickToggle('sleep_mode', t('sleep'))],
+      [shortcuts.game_tools, () => { if (currentApp) openGameModal(currentApp); else showToast(t('sc_no_game')); }],
+    ];
+    for (const [text, run] of actions) {
+      const combo = parseCombo(text);
+      if (combo && comboMatches(e, combo)) { e.preventDefault(); e.stopPropagation(); run(); return; }
+    }
+  };
+
   /* ---- Language ---- */
   let langLoaded = false;
   const ensureLang = async () => {
@@ -253,6 +302,7 @@
     try {
       const s = await call('settings');
       setLangLocal(s.language);
+      shortcuts = s.shortcuts;
       langLoaded = true;
     } catch (e) { /* the bridge may not be ready yet; callers retry */ }
   };
@@ -282,6 +332,7 @@
     const [status, settings, themes, memory] = await Promise.all([
       call('status'), call('settings'), call('themes'), call('memory')]);
     setLangLocal(settings.language);
+    shortcuts = settings.shortcuts;
     errorBox = h('div', { class: 'rs-err' });
 
     const compatClass = status.compat.state === 'ok' ? 'rs-ok' : status.compat.state === 'warn' ? 'rs-warn' : 'rs-bad';
@@ -420,8 +471,12 @@
       catch (err) { showError(err); }
     });
 
+    const shortcutRows = [['sc_panel', 'panel'], ['sc_potato', 'potato_mode'], ['sc_sleep', 'sleep_mode'], ['sc_game', 'game_tools']]
+      .map(([label, key]) => row(t(label), shortcuts && parseCombo(shortcuts[key]) ? shortcuts[key] : t('sc_off')));
+    const shortcutsCard = section(t('card_shortcuts'), ...shortcutRows, h('div', { class: 'rs-note' }, t('sc_note')));
+
     const tabs = [
-      ['general', 'nav_general', [languageCard(), statusCard]],
+      ['general', 'nav_general', [languageCard(), statusCard, shortcutsCard]],
       ['themes', 'nav_themes', [themeCard]],
       ['perf', 'nav_perf', [perfCard, memBox, downloadCard, launchCard]],
       ['library', 'nav_library', [seriesCard]],
@@ -580,7 +635,7 @@
   let booted = false;
   let destroyed = false;
   const onKey = (e) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape') { runShortcut(e); return; }
     if (modal) { closeModal(); return; }
     closePanel();
   };
@@ -634,6 +689,8 @@
     closePanel();
     stopGameTools();
     hideOnboarding();
+    clearTimeout(toastTimer);
+    if (toast) { toast.remove(); toast = null; }
     if (finishTimer) { clearInterval(finishTimer); finishTimer = null; }
     hideBanner();
     if (bootObserver) { bootObserver.disconnect(); bootObserver = null; }

@@ -33,6 +33,48 @@ pub struct Config {
     pub launch: LaunchConfig,
     pub downloads: DownloadsConfig,
     pub freezer: FreezerConfig,
+    pub shortcuts: ShortcutsConfig,
+    pub updates: UpdatesConfig,
+}
+
+/// Keyboard shortcuts inside Steam, written like `Alt+R` (modifiers `Ctrl`, `Alt`, `Shift` plus one key).
+/// An empty string turns that shortcut off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShortcutsConfig {
+    pub enabled: bool,
+    /// Opens or closes the RuSteam panel.
+    pub panel: String,
+    pub potato_mode: String,
+    pub sleep_mode: String,
+    /// Opens Game tools for the selected library game.
+    pub game_tools: String,
+}
+
+impl Default for ShortcutsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            panel: "Alt+R".to_string(),
+            potato_mode: "Alt+P".to_string(),
+            sleep_mode: "Alt+S".to_string(),
+            game_tools: "Alt+G".to_string(),
+        }
+    }
+}
+
+/// Update notifications. RuSteam never downloads anything without the user's consent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdatesConfig {
+    /// Ask GitHub once at startup whether a newer release exists. Turn off to never check.
+    pub check: bool,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self { check: true }
+    }
 }
 
 /// Download manager settings.

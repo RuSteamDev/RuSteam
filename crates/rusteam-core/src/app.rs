@@ -245,6 +245,12 @@ impl App {
             "idle_only": config.downloads.idle_only,
             "disable_gpu_compositing": config.launch.disable_gpu_compositing,
             "language": config.ui.language_or_default(),
+            "shortcuts": if config.shortcuts.enabled { json!({
+                "panel": config.shortcuts.panel,
+                "potato_mode": config.shortcuts.potato_mode,
+                "sleep_mode": config.shortcuts.sleep_mode,
+                "game_tools": config.shortcuts.game_tools,
+            }) } else { Value::Null },
         })
     }
 
@@ -517,6 +523,19 @@ mod tests {
 
         let saved = State::load(&state_path).unwrap();
         assert!(saved.onboarding_shown && saved.autostart_asked);
+    }
+
+    #[tokio::test]
+    async fn settings_expose_shortcuts_unless_disabled() {
+        let (_dir, app) = app_with(Config::default());
+        let settings = app.dispatch("settings", Value::Null).await.unwrap();
+        assert_eq!(settings["shortcuts"]["panel"], "Alt+R");
+
+        let mut config = Config::default();
+        config.shortcuts.enabled = false;
+        let (_dir, app) = app_with(config);
+        let settings = app.dispatch("settings", Value::Null).await.unwrap();
+        assert!(settings["shortcuts"].is_null());
     }
 
     #[tokio::test]
