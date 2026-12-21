@@ -432,6 +432,11 @@ mod tests {
             "nav_themes:",
             "nav_perf:",
             "nav_library:",
+            "card_shortcuts:",
+            "sc_note:",
+            "toast_on:",
+            "card_feedback:",
+            "fb_desc:",
         ] {
             assert_eq!(
                 UI_I18N.matches(key).count(),

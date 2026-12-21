@@ -10,6 +10,7 @@ pub mod config;
 pub mod daemon;
 pub mod downloads;
 pub mod error;
+pub mod feedback;
 pub mod freezer;
 pub mod logging;
 pub mod memory;

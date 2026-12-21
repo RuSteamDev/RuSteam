@@ -475,8 +475,17 @@
       .map(([label, key]) => row(t(label), shortcuts && parseCombo(shortcuts[key]) ? shortcuts[key] : t('sc_off')));
     const shortcutsCard = section(t('card_shortcuts'), ...shortcutRows, h('div', { class: 'rs-note' }, t('sc_note')));
 
+    const feedbackButton = (kind, key) => {
+      const btn = h('button', { class: 'rs-btn', type: 'button' }, t(key));
+      btn.addEventListener('click', () => call('open_feedback', { kind }).catch(showError));
+      return btn;
+    };
+    const feedbackCard = section(t('card_feedback'),
+      h('div', { class: 'rs-desc' }, t('fb_desc')),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, feedbackButton('bug', 'fb_bug'), feedbackButton('feature', 'fb_feature')));
+
     const tabs = [
-      ['general', 'nav_general', [languageCard(), statusCard, shortcutsCard]],
+      ['general', 'nav_general', [languageCard(), statusCard, shortcutsCard, feedbackCard]],
       ['themes', 'nav_themes', [themeCard]],
       ['perf', 'nav_perf', [perfCard, memBox, downloadCard, launchCard]],
       ['library', 'nav_library', [seriesCard]],
