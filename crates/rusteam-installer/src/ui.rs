@@ -29,8 +29,13 @@ const MUTED: Color32 = Color32::from_rgb(0x8A, 0x98, 0xAB);
 const GOOD: Color32 = Color32::from_rgb(0x3D, 0xDC, 0x84);
 const WARN: Color32 = Color32::from_rgb(0xF2, 0xB1, 0x3F);
 const BAD: Color32 = Color32::from_rgb(0xFF, 0x5A, 0x64);
+const INPUT_BG: Color32 = Color32::from_rgb(0x0B, 0x10, 0x16);
+const INPUT_BORDER: Color32 = Color32::from_rgb(0x3A, 0x4B, 0x66);
 
-const WINDOW: [f32; 2] = [540.0, 640.0];
+/// Height of the custom title bar that replaces the native one.
+const TITLE_H: f32 = 32.0;
+/// The content area keeps its old size: the title bar is added on top of it.
+const WINDOW: [f32; 2] = [540.0, 640.0 + TITLE_H];
 const REPO: &str = "https://github.com/RuSteamDev/RuSteam";
 
 #[derive(Clone, Copy)]
@@ -74,6 +79,7 @@ pub fn run(uninstall_only: bool) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size(WINDOW)
+            .with_decorations(false)
             .with_resizable(false)
             .with_maximize_button(false)
             .with_icon(app_icon())
@@ -119,6 +125,58 @@ fn style(ctx: &egui::Context) {
     }
     ctx.set_visuals(v);
     ctx.style_mut(|s| s.spacing.item_spacing = vec2(8.0, 8.0));
+}
+
+/// Dark fill and clearly visible borders for a text field or drop-down. Applied to a scoped `Ui`
+/// (and to the drop-down's popup), so the global style stays untouched.
+fn dark_input_style(s: &mut egui::Style) {
+    let v = &mut s.visuals;
+    v.extreme_bg_color = INPUT_BG;
+    v.window_fill = INPUT_BG;
+    v.window_stroke = Stroke::new(1.0_f32, INPUT_BORDER);
+    v.widgets.inactive.bg_fill = INPUT_BG;
+    v.widgets.inactive.weak_bg_fill = INPUT_BG;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, INPUT_BORDER);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
+    v.widgets.hovered.bg_fill = INPUT_BG;
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(0x14, 0x1C, 0x28);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+    v.widgets.open.bg_fill = INPUT_BG;
+    v.widgets.open.weak_bg_fill = INPUT_BG;
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, ACCENT);
+    v.widgets.open.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Caption {
+    Minimize,
+    Close,
+}
+
+/// A title bar button; returns whether it was clicked.
+fn caption_button(ui: &mut Ui, kind: Caption, label: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(46.0, TITLE_H), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
+    let hot = response.hovered();
+    let close = kind == Caption::Close;
+    if hot {
+        let fill = if close {
+            BAD
+        } else {
+            alpha(Color32::WHITE, 20)
+        };
+        ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
+    }
+    let color = if hot && close { Color32::WHITE } else { TEXT };
+    let c = rect.center();
+    match kind {
+        Caption::Minimize => {
+            let line = [c + vec2(-5.0, 0.0), c + vec2(5.0, 0.0)];
+            ui.painter().line_segment(line, Stroke::new(1.2_f32, color));
+        }
+        Caption::Close => paint_icon(ui.painter(), Icon::Cross, c, 16.0, color),
+    }
+    response.clicked()
 }
 
 /// The RuSteam emblem (`assets/icon.png`), used for the window icon and the header.
@@ -485,6 +543,43 @@ impl eframe::App for App {
         let installed = self.installed.is_some();
         let mut action = None;
 
+        egui::TopBottomPanel::top("titlebar")
+            .exact_height(TITLE_H)
+            .frame(Frame::new())
+            .show_separator_line(false)
+            .show(ctx, |ui| {
+                let bar = ui.max_rect();
+                let drag = ui.interact(bar, ui.id().with("drag"), Sense::click_and_drag());
+                if drag.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+                let mut x = bar.left() + 12.0;
+                if let Some(logo) = &self.logo {
+                    let rect =
+                        Rect::from_center_size(pos2(x + 9.0, bar.center().y), vec2(18.0, 18.0));
+                    let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                    ui.painter().image(logo.id(), rect, uv, Color32::WHITE);
+                    x += 28.0;
+                }
+                ui.painter().text(
+                    pos2(x, bar.center().y),
+                    Align2::LEFT_CENTER,
+                    "RuSteam Installer",
+                    FontId::proportional(13.0),
+                    TEXT,
+                );
+                let layout = Layout::right_to_left(Align::Center);
+                ui.scope_builder(egui::UiBuilder::new().max_rect(bar).layout(layout), |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    if caption_button(ui, Caption::Close, "Close") {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    if caption_button(ui, Caption::Minimize, "Minimize") {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                    }
+                });
+            });
+
         egui::TopBottomPanel::bottom("footer")
             .frame(
                 Frame::new()
@@ -541,18 +636,22 @@ impl eframe::App for App {
                         ui.label(RichText::new(t.tagline).color(MUTED));
                     });
                     ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-                        egui::ComboBox::from_id_salt("lang")
-                            .selected_text(
-                                LANGS
-                                    .iter()
-                                    .find(|(l, _)| *l == self.lang)
-                                    .map_or("", |(_, n)| *n),
-                            )
-                            .show_ui(ui, |ui| {
-                                for (lang, name) in LANGS {
-                                    ui.selectable_value(&mut self.lang, lang, name);
-                                }
-                            });
+                        ui.scope(|ui| {
+                            dark_input_style(ui.style_mut());
+                            egui::ComboBox::from_id_salt("lang")
+                                .selected_text(
+                                    LANGS
+                                        .iter()
+                                        .find(|(l, _)| *l == self.lang)
+                                        .map_or("", |(_, n)| *n),
+                                )
+                                .popup_style(egui::style::StyleModifier::from(dark_input_style))
+                                .show_ui(ui, |ui| {
+                                    for (lang, name) in LANGS {
+                                        ui.selectable_value(&mut self.lang, lang, name);
+                                    }
+                                });
+                        });
                     });
                 });
 
@@ -620,11 +719,14 @@ impl eframe::App for App {
                         });
                         ui.horizontal(|ui| {
                             let editable = !running && !installed;
-                            ui.add_enabled(
-                                editable,
-                                egui::TextEdit::singleline(&mut self.dir)
-                                    .desired_width(ui.available_width() - 120.0),
-                            );
+                            ui.scope(|ui| {
+                                dark_input_style(ui.style_mut());
+                                ui.add_enabled(
+                                    editable,
+                                    egui::TextEdit::singleline(&mut self.dir)
+                                        .desired_width(ui.available_width() - 120.0),
+                                );
+                            });
                             ui.add_enabled_ui(editable, |ui| {
                                 if fancy_button(
                                     ui,
