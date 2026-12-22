@@ -7,6 +7,31 @@ unsigned program that can start with Windows and talks to another program's debu
 A signature does not make a program "safe" by itself, and a brand-new certificate starts with little reputation, so
 warnings may fade over weeks rather than instantly. It is still the proper fix, together with a false-positive report.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+This applies once the SignPath Foundation approves the project; until then releases are unsigned.
+
+**Team roles** (multi-factor authentication is required for GitHub and SignPath access):
+
+| Role | Member |
+| :-- | :-- |
+| Author | [RuSteamDev](https://github.com/RuSteamDev) |
+| Reviewer | [RuSteamDev](https://github.com/RuSteamDev) |
+| Approver | [RuSteamDev](https://github.com/RuSteamDev) |
+
+**Signed artifacts.** Only files built by CI from this repository are submitted for signing:
+
+| Artifact | Status |
+| :-- | :-- |
+| `RuSteam-<version>-setup.exe` | Signed in CI after approval. |
+| `rusteam.exe`, `rusteam-core.exe` (inside the installer and the portable zip) | Planned; needs the two-stage flow described below. |
+
+**Privacy.** RuSteam has zero telemetry. The network requests it makes, including the update check that is on by default,
+are listed in the [Privacy Policy](../PRIVACY.md).
+
 ## Options
 
 1. **SignPath Foundation (free for open source).** Apply at <https://signpath.org/foundation>. Typical requirements:

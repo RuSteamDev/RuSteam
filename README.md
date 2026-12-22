@@ -436,6 +436,8 @@ Thanks to [@msad12](https://github.com/msad12), who sent the first pull request 
 
 RuSteam is licensed under the [GNU General Public License v3.0 only](LICENSE) (`GPL-3.0-only`). Unless you state otherwise, contributions you submit are licensed the same way.
 
+[Privacy Policy](PRIVACY.md) · [Code Signing Policy](docs/CODE_SIGNING.md)
+
 ---
 
 ## Disclaimer
