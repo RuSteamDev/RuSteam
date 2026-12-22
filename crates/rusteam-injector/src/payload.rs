@@ -477,6 +477,28 @@ mod tests {
         assert!(!UI_MOUNT.contains("instanceof"));
     }
 
+    /// The inserted files share `ui.js`'s closure: a name declared twice is a SyntaxError and no UI loads.
+    #[test]
+    fn assembled_ui_declares_each_top_level_name_once() {
+        let mut seen = std::collections::HashSet::new();
+        for line in ui_mount_source().lines() {
+            let Some(rest) = ["  const ", "  let ", "  function ", "  async function "]
+                .iter()
+                .find_map(|prefix| line.strip_prefix(prefix))
+            else {
+                continue;
+            };
+            let name: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+                .collect();
+            assert!(
+                name.is_empty() || seen.insert(name.clone()),
+                "`{name}` is declared twice"
+            );
+        }
+    }
+
     fn sample_palette() -> Palette {
         Palette {
             surface: Some(PaletteRole {

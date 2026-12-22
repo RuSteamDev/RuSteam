@@ -576,15 +576,15 @@
   let updateChecked = false;
   const hideUpdate = () => { if (updateBox) { updateBox.remove(); updateBox = null; } };
   const openUpdateLink = (which) => {
-    call('update_link', { which }).catch((e) => { updateMsg = e.message; renderUpdate(); });
+    call('update_link', { which }).catch((e) => { updateMsg = e.message; renderUpdateNotice(); });
   };
   const installUpdate = async () => {
-    updateBusy = true; updateMsg = t('upd_working'); renderUpdate();
+    updateBusy = true; updateMsg = t('upd_working'); renderUpdateNotice();
     try { await call('update_install'); updateMsg = t('upd_started'); }
     catch (e) { updateMsg = e.message; }
-    updateBusy = false; renderUpdate();
+    updateBusy = false; renderUpdateNotice();
   };
-  const renderUpdate = () => {
+  const renderUpdateNotice = () => {
     if (!updateBox || !updateInfo) return;
     updateBox.replaceChildren(
       h('b', null, t('upd_title')),
@@ -592,7 +592,7 @@
       h('div', { class: 'rs-upd-links' },
         h('button', { class: 'rs-upd-link', type: 'button', onclick: () => openUpdateLink('release') }, t('upd_release')),
         h('button', { class: 'rs-upd-link', type: 'button', onclick: () => openUpdateLink('diff') }, t('upd_diff'))),
-      updateMsg ? h('div', { class: 'rs-upd-msg' }, updateMsg) : null,
+      ...(updateMsg ? [h('div', { class: 'rs-upd-msg' }, updateMsg)] : []),
       h('div', { class: 'rs-upd-btns' },
         h('button', { class: 'rs-upd-main', type: 'button', disabled: updateBusy, onclick: installUpdate }, t('upd_update')),
         h('button', { type: 'button', disabled: updateBusy, onclick: hideUpdate }, t('upd_later'))));
@@ -607,7 +607,7 @@
       updateCurrent = r.current;
       updateBox = h('div', { id: 'rusteam-update', role: 'dialog' });
       document.body.append(updateBox);
-      renderUpdate();
+      renderUpdateNotice();
     } catch (e) { /* the notice is optional */ }
   };
 
@@ -694,7 +694,7 @@
   const refreshLanguage = async () => {
     if (open && panel) await renderPanel();
     renderOnboarding();
-    renderUpdate();
+    renderUpdateNotice();
     refreshGameToolsLanguage();
   };
 

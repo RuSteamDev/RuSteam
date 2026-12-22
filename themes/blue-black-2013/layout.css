@@ -1,6 +1,6 @@
-/* 2013 geometry: square corners, flat 1px borders, no bevels, slightly compact rows.
-   Steam's own class names are per-build hashes, so only the stable Dialog* classes and
-   attribute-substring selectors are used. Colors come from the palette in theme.toml. */
+/* 2013 geometry: square corners, flat 1px borders, no bevels.
+   Steam's own class names are per-build hashes, so only the stable Dialog* classes are used.
+   The library list is virtualized with fixed row heights, so CSS cannot make it denser. Colors come from the palette in theme.toml. */
 *, *::before, *::after {
   border-radius: 0 !important;
 }
@@ -10,14 +10,6 @@
   border: 1px solid rgba(255, 255, 255, 0.10) !important;
   box-shadow: none !important;
   background-image: none !important;
-}
-
-/* shortcut: best-effort selectors for the library list (hashed class names), verify on a live client. */
-[class*="gamelistentry" i], [class*="GameListEntry"] {
-  min-height: 24px !important;
-  padding-top: 0 !important;
-  padding-bottom: 0 !important;
-  line-height: 24px !important;
 }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
