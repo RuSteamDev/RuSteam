@@ -4,9 +4,12 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-22
+
 ### Added
+- A privacy policy (`PRIVACY.md`) and a code signing policy (`docs/CODE_SIGNING.md`)
 - Installer: a dark custom title bar (draggable, with minimize and close), dark path field and language drop-down, and a translated "Steam not installed" message in all six languages
-- Themes can ship `layout.css` next to `theme.toml` (loaded automatically after `theme.css`); the 2004, 2010 and 2013 themes now change shapes, borders and list density, not only colours
+- Themes can ship `layout.css` next to `theme.toml` (loaded automatically after `theme.css`); the 2004, 2010 and 2013 themes now change shapes, borders and scrollbars, not only colours
 - Keyboard shortcuts inside Steam, configurable under `[shortcuts]` in `config.toml`: `Alt+R` opens the panel, `Alt+P` toggles Potato Mode, `Alt+S` toggles Sleep Mode, `Alt+G` opens Game tools for the open game. They are listed in the panel
 - Feedback card in the panel: one click opens a GitHub bug report or feature request with the RuSteam and Windows versions filled in; the issue templates are now YAML forms
 - Update notice: RuSteam asks GitHub once per start for a newer release and shows an Update / Later notice with release and diff links. Only strictly newer versions are offered, nothing is downloaded without a click, and the installer is started only after its SHA-256 and SignPath Authenticode signature check out. Turn the check off with `[updates] check = false` or the switch in the panel
