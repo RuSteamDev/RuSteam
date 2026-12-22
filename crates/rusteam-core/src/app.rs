@@ -29,6 +29,7 @@ const CLEAN_SETTLE: Duration = Duration::from_secs(2);
 
 mod games;
 mod library;
+mod updates;
 
 pub struct App {
     config: Mutex<Config>,
@@ -42,6 +43,8 @@ pub struct App {
     compat_tx: watch::Sender<CompatConfig>,
     sleep_state: std::sync::OnceLock<watch::Receiver<crate::sleep::SleepState>>,
     library: library::LibraryState,
+    /// The GitHub release check runs at most once per start; this holds its answer.
+    update: tokio::sync::OnceCell<Option<crate::update::UpdateInfo>>,
     /// Path of the program for "Start with Windows"; `None` means the feature is off (e.g. the console program).
     autostart_exe: Option<PathBuf>,
 }
@@ -69,6 +72,7 @@ impl App {
             compat_tx,
             sleep_state: std::sync::OnceLock::new(),
             library: library::LibraryState::new(),
+            update: tokio::sync::OnceCell::new(),
             autostart_exe,
         }
     }
@@ -175,6 +179,9 @@ impl App {
             "set_autostart" => self.set_autostart(args),
             "onboarding_status" => self.onboarding(false),
             "onboarding_done" => self.onboarding(true),
+            "update_status" => Ok(self.update_status().await),
+            "update_link" => self.update_link(&args).await,
+            "update_install" => self.update_install().await,
             "quit" => {
                 self.quit_tx.send_replace(true);
                 Ok(json!({ "quitting": true }))
@@ -245,6 +252,13 @@ impl App {
             "idle_only": config.downloads.idle_only,
             "disable_gpu_compositing": config.launch.disable_gpu_compositing,
             "language": config.ui.language_or_default(),
+            "update_check": config.updates.check,
+            "shortcuts": if config.shortcuts.enabled { json!({
+                "panel": config.shortcuts.panel,
+                "potato_mode": config.shortcuts.potato_mode,
+                "sleep_mode": config.shortcuts.sleep_mode,
+                "game_tools": config.shortcuts.game_tools,
+            }) } else { Value::Null },
         })
     }
 
@@ -286,6 +300,7 @@ impl App {
                 "disable_gpu_compositing" => config.launch.disable_gpu_compositing = value,
                 "sleep_mode" => config.performance.sleep_mode = value,
                 "trim_when_hidden" => config.performance.trim_when_hidden = value,
+                "update_check" => config.updates.check = value,
                 other => return Err(format!("unknown setting: {other}")),
             }
             Ok(config.performance.clone())
@@ -517,6 +532,44 @@ mod tests {
 
         let saved = State::load(&state_path).unwrap();
         assert!(saved.onboarding_shown && saved.autostart_asked);
+    }
+
+    #[tokio::test]
+    async fn settings_expose_shortcuts_unless_disabled() {
+        let (_dir, app) = app_with(Config::default());
+        let settings = app.dispatch("settings", Value::Null).await.unwrap();
+        assert_eq!(settings["shortcuts"]["panel"], "Alt+R");
+
+        let mut config = Config::default();
+        config.shortcuts.enabled = false;
+        let (_dir, app) = app_with(config);
+        let settings = app.dispatch("settings", Value::Null).await.unwrap();
+        assert!(settings["shortcuts"].is_null());
+    }
+
+    #[tokio::test]
+    async fn updates_switched_off_never_touch_the_network() {
+        let mut config = Config::default();
+        config.updates.check = false;
+        let (_dir, app) = app_with(config);
+        let status = app.dispatch("update_status", Value::Null).await.unwrap();
+        assert_eq!(status["available"], false);
+        let err = app
+            .dispatch("update_install", Value::Null)
+            .await
+            .unwrap_err();
+        assert_eq!(err, "update_none");
+        let args = json!({ "which": "release" });
+        assert!(app.dispatch("update_link", args).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_update_check_can_be_switched_off_from_the_panel() {
+        let (_dir, app) = app_with(Config::default());
+        let args = json!({ "key": "update_check", "value": false });
+        app.dispatch("set_setting", args).await.unwrap();
+        let settings = app.dispatch("settings", Value::Null).await.unwrap();
+        assert_eq!(settings["update_check"], false);
     }
 
     #[tokio::test]

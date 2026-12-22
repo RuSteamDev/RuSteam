@@ -75,6 +75,24 @@ fn open_url(args: &Value) -> Reply {
     Ok(json!({ "opened": true }))
 }
 
+fn open_feedback(args: &Value) -> Reply {
+    let kind = args
+        .get("kind")
+        .and_then(Value::as_str)
+        .ok_or("missing kind")?
+        .parse()?;
+    let url = crate::feedback::issue_url(
+        kind,
+        env!("CARGO_PKG_VERSION"),
+        &crate::feedback::os_version(),
+    );
+    std::process::Command::new("explorer.exe")
+        .arg(url)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(json!({ "opened": true }))
+}
+
 impl App {
     pub(super) async fn dispatch_games(self: &Arc<Self>, command: &str, args: Value) -> Reply {
         match command {
@@ -89,6 +107,7 @@ impl App {
             "art_clear" => self.art_clear(&args).await,
             "restart_steam" => self.restart_steam(),
             "open_url" => open_url(&args),
+            "open_feedback" => open_feedback(&args),
             "current_app" => self.current_app().await,
             other => self.dispatch_library(other, args).await,
         }

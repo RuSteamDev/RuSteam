@@ -30,6 +30,8 @@ use crate::error::ThemeError;
 pub const THEMES_DIR_NAME: &str = "themes";
 pub const THEME_MANIFEST: &str = "theme.toml";
 pub const DEFAULT_CSS_FILE: &str = "theme.css";
+/// Structural rules (shapes, borders, density) kept apart from the palette; loaded after `theme.css`.
+pub const LAYOUT_CSS_FILE: &str = "layout.css";
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const MAX_FILES: usize = 32;
@@ -209,12 +211,16 @@ pub fn load(themes_dir: &Path, name: &str) -> Result<Theme, ThemeError> {
     let meta = read_manifest(&dir)?;
     let canonical_dir = fs::canonicalize(&dir).map_err(|e| ThemeError::io(&dir, e))?;
 
-    let palette_only =
-        meta.files.is_empty() && meta.palette.is_some() && !dir.join(DEFAULT_CSS_FILE).exists();
-    let files: Vec<&str> = if palette_only {
-        Vec::new()
-    } else if meta.files.is_empty() {
-        vec![DEFAULT_CSS_FILE]
+    let files: Vec<&str> = if meta.files.is_empty() {
+        let present: Vec<&str> = [DEFAULT_CSS_FILE, LAYOUT_CSS_FILE]
+            .into_iter()
+            .filter(|f| dir.join(f).exists())
+            .collect();
+        if present.is_empty() && meta.palette.is_none() {
+            vec![DEFAULT_CSS_FILE]
+        } else {
+            present
+        }
     } else {
         meta.files.iter().map(String::as_str).collect()
     };
@@ -624,6 +630,17 @@ mod tests {
         let theme = load(&dir, "p").unwrap();
         assert_eq!(theme.css.trim(), "a{}");
         assert!(theme.meta.palette.is_some());
+    }
+
+    #[test]
+    fn layout_css_loads_after_theme_css_next_to_a_palette() {
+        let (_tmp, dir) = themes();
+        write(&dir, "p/theme.toml", "[palette.surface]\nsat = 0.0\n");
+        write(&dir, "p/layout.css", "L{}");
+        let theme = load(&dir, "p").unwrap();
+        assert_eq!(theme.css, "L{}\n");
+        write(&dir, "p/theme.css", "T{}");
+        assert_eq!(load(&dir, "p").unwrap().css, "T{}\nL{}\n");
     }
 
     #[test]

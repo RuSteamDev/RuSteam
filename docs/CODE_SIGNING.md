@@ -7,6 +7,31 @@ unsigned program that can start with Windows and talks to another program's debu
 A signature does not make a program "safe" by itself, and a brand-new certificate starts with little reputation, so
 warnings may fade over weeks rather than instantly. It is still the proper fix, together with a false-positive report.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
+[SignPath Foundation](https://signpath.org/).
+
+This applies once the SignPath Foundation approves the project; until then releases are unsigned.
+
+**Team roles** (multi-factor authentication is required for GitHub and SignPath access):
+
+| Role | Member |
+| :-- | :-- |
+| Author | [RuSteamDev](https://github.com/RuSteamDev) |
+| Reviewer | [RuSteamDev](https://github.com/RuSteamDev) |
+| Approver | [RuSteamDev](https://github.com/RuSteamDev) |
+
+**Signed artifacts.** Only files built by CI from this repository are submitted for signing:
+
+| Artifact | Status |
+| :-- | :-- |
+| `RuSteam-<version>-setup.exe` | Signed in CI after approval. |
+| `rusteam.exe`, `rusteam-core.exe` (inside the installer and the portable zip) | Planned; needs the two-stage flow described below. |
+
+**Privacy.** RuSteam has zero telemetry. The network requests it makes, including the update check that is on by default,
+are listed in the [Privacy Policy](../PRIVACY.md).
+
 ## Options
 
 1. **SignPath Foundation (free for open source).** Apply at <https://signpath.org/foundation>. Typical requirements:
@@ -18,6 +43,16 @@ warnings may fade over weeks rather than instantly. It is still the proper fix, 
    Prices and eligibility change; compare before buying.
 3. **Self-signed certificates do not help users.** Windows and Defender do not trust them, so they are only useful for
    testing the signing pipeline on your own machine.
+
+## Signing in CI (SignPath)
+
+`.github/workflows/release.yml` has three steps that sign the installer with SignPath and rewrite `SHA256SUMS.txt` from the
+signed file. They are skipped until you set the repository **variable** `SIGNPATH_ORGANIZATION_ID` and the **secret**
+`SIGNPATH_API_TOKEN`, and the SignPath project uses the slugs `rusteam` and `release-signing` (change them in the workflow if
+yours differ). The in-app updater requires this signature (signer: SignPath Foundation), so it only works for signed releases.
+
+Only the installer is signed in CI today. The two-stage flow (sign `rusteam.exe` and `rusteam-core.exe`, build the installer
+around them, then sign the installer) needs `scripts/dist.ps1` split in two and is not done yet.
 
 ## Signing a local build
 

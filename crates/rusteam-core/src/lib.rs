@@ -10,6 +10,7 @@ pub mod config;
 pub mod daemon;
 pub mod downloads;
 pub mod error;
+pub mod feedback;
 pub mod freezer;
 pub mod logging;
 pub mod memory;
@@ -25,6 +26,7 @@ pub mod sleep;
 pub mod state;
 pub mod steam;
 pub mod theme;
+pub mod update;
 pub mod winproc;
 
 pub use config::Config;

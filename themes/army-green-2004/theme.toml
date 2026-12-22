@@ -3,6 +3,7 @@ author = "RuSteam contributors"
 version = "1.1.0"
 description = "The classic Steam (2004) olive-green look with a gold accent."
 
+# Shapes, bevels and density live in layout.css, which is loaded automatically.
 # Palette theme: Steam's colors are remapped in HSL space at runtime (no CSS file needed).
 # surface = dark background/panels, accent = Steam-blue highlight. Fields left empty are unchanged.
 [palette.surface]
