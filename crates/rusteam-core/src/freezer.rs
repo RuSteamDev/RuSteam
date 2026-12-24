@@ -13,7 +13,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::anticheat::{self, AcStatus};
+use crate::anticheat::{self, AcStatus, StoreListing};
 use crate::steam::SteamInstall;
 
 /// The game's `appmanifest_<id>.acf` file (in whichever library folder it lives).
@@ -85,17 +85,31 @@ impl std::fmt::Display for Refusal {
 }
 
 /// Safety check before freezing. On success, returns the `appmanifest` path.
-pub fn check_freezable(steam: &SteamInstall, app_id: u32) -> Result<PathBuf, Refusal> {
-    check_freezable_with(steam, app_id, anticheat::running_processes())
+pub fn check_freezable(
+    steam: &SteamInstall,
+    store: &StoreListing,
+    app_id: u32,
+) -> Result<PathBuf, Refusal> {
+    check_freezable_with(
+        steam,
+        app_id,
+        anticheat::running_processes(),
+        store.lookup(app_id),
+    )
 }
 
 fn check_freezable_with(
     steam: &SteamInstall,
     app_id: u32,
     processes: Vec<anticheat::Kind>,
+    listed: Option<Vec<anticheat::Kind>>,
 ) -> Result<PathBuf, Refusal> {
     let path = manifest_path(steam, app_id).ok_or(Refusal::NotInstalled)?;
-    match anticheat::check_local_with(steam, app_id, processes) {
+    let local = anticheat::check_local_with(steam, app_id, processes);
+    match anticheat::with_listed(local, listed.as_deref().unwrap_or_default()) {
+        AcStatus::NoneFound if listed.is_none() => Err(Refusal::Unverified(
+            "the Steam store page could not be reached",
+        )),
         AcStatus::NoneFound => Ok(path),
         AcStatus::Detected(kinds) => Err(Refusal::AntiCheat(
             kinds.iter().map(ToString::to_string).collect(),
@@ -163,12 +177,12 @@ mod tests {
     fn refuses_uninstalled_and_anticheat_games() {
         let (_tmp, steam, _) = fake_steam();
         assert_eq!(
-            check_freezable_with(&steam, 1, vec![]),
+            check_freezable_with(&steam, 1, vec![], Some(vec![])),
             Err(Refusal::NotInstalled)
         );
 
         install(&steam, 20, "Plain");
-        assert!(check_freezable_with(&steam, 20, vec![]).is_ok());
+        assert!(check_freezable_with(&steam, 20, vec![], Some(vec![])).is_ok());
 
         install(&steam, 30, "EacGame");
         let game = steam
@@ -184,8 +198,27 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            check_freezable_with(&steam, 30, vec![]),
+            check_freezable_with(&steam, 30, vec![], Some(vec![])),
             Err(Refusal::AntiCheat(_))
+        ));
+    }
+
+    #[test]
+    fn refuses_games_whose_store_page_lists_anticheat_or_cannot_be_read() {
+        let (_tmp, steam, _) = fake_steam();
+        install(&steam, 20, "Brawlhalla");
+        assert_eq!(
+            check_freezable_with(
+                &steam,
+                20,
+                vec![],
+                Some(vec![anticheat::Kind::EasyAntiCheat])
+            ),
+            Err(Refusal::AntiCheat(vec!["Easy Anti-Cheat".into()]))
+        );
+        assert!(matches!(
+            check_freezable_with(&steam, 20, vec![], None),
+            Err(Refusal::Unverified(_))
         ));
     }
 
@@ -194,7 +227,7 @@ mod tests {
         let (_tmp, steam, _) = fake_steam();
         install(&steam, 20, "Plain");
         assert_eq!(
-            check_freezable_with(&steam, 20, vec![anticheat::Kind::Vanguard]),
+            check_freezable_with(&steam, 20, vec![anticheat::Kind::Vanguard], Some(vec![])),
             Err(Refusal::AntiCheat(vec!["Vanguard".into()]))
         );
     }
@@ -204,7 +237,7 @@ mod tests {
         let (_tmp, steam, _) = fake_steam();
         install(&steam, 20, "Gone");
         fs::remove_dir(steam.root().join("steamapps").join("common").join("Gone")).unwrap();
-        let refusal = check_freezable_with(&steam, 20, vec![]).unwrap_err();
+        let refusal = check_freezable_with(&steam, 20, vec![], Some(vec![])).unwrap_err();
         assert!(matches!(refusal, Refusal::Unverified(_)), "{refusal:?}");
         assert!(!refusal.to_string().contains("detected"), "{refusal}");
     }

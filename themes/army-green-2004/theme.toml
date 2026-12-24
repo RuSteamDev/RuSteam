@@ -1,7 +1,7 @@
-name = "2004 Army Green"
+name = "Old VGUI"
 author = "RuSteam contributors"
 version = "1.1.0"
-description = "The classic Steam (2004) olive-green look with a gold accent."
+description = "Olive-green VGUI look with square bevels and a gold accent."
 
 # Shapes, bevels and density live in layout.css, which is loaded automatically.
 # Palette theme: Steam's colors are remapped in HSL space at runtime (no CSS file needed).

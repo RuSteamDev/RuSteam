@@ -100,6 +100,11 @@ impl PathVars {
 
 /// Resolves the `{{p|...}}` placeholders in a PCGW path. Returns `None` for unresolvable/registry paths.
 pub fn expand(template: &str, vars: &PathVars) -> Option<PathBuf> {
+    // The template comes from a wiki: a literal `\\host\share` would send the Windows login hash
+    // to that host as soon as the path is looked at.
+    if template.starts_with(['\\', '/']) {
+        return None;
+    }
     let mut out = String::new();
     let mut rest = template;
     while let Some(start) = rest.find("{{") {
@@ -114,7 +119,50 @@ pub fn expand(template: &str, vars: &PathVars) -> Option<PathBuf> {
         rest = &after[end + 2..];
     }
     out.push_str(rest);
-    sanitize(&out)
+    sanitize(&out).filter(|path| narrow_enough(path, vars))
+}
+
+/// A save path must name a folder of the game's own: the wiki must not be able to select a whole
+/// profile (or `Documents`, `AppData`, a drive) for backup. Paths in the game folder are fine.
+fn narrow_enough(path: &Path, vars: &PathVars) -> bool {
+    const CONTAINERS: &[&str] = &[
+        "users",
+        "documents",
+        "my games",
+        "saved games",
+        "appdata",
+        "local",
+        "locallow",
+        "roaming",
+    ];
+    if vars
+        .game
+        .as_ref()
+        .is_some_and(|game| path.starts_with(game))
+    {
+        return true;
+    }
+    let rest = [
+        &vars.appdata,
+        &vars.localappdata,
+        &vars.userprofile,
+        &vars.public,
+        &vars.programdata,
+        &vars.windir,
+        &vars.steam,
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|base| path.strip_prefix(base).ok())
+    .min_by_key(|rest| rest.components().count())
+    .unwrap_or(path);
+    rest.components().any(|part| match part {
+        Component::Normal(name) => {
+            let name = name.to_string_lossy().to_lowercase();
+            !name.contains('*') && !CONTAINERS.contains(&name.as_str())
+        }
+        _ => false,
+    })
 }
 
 fn resolve_token(token: &str, vars: &PathVars) -> Option<String> {
@@ -685,6 +733,34 @@ pub fn restore_backup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wiki_paths_cannot_reach_a_network_share_or_a_whole_profile() {
+        let vars = PathVars {
+            appdata: Some(PathBuf::from(r"C:\Users\x\AppData\Roaming")),
+            userprofile: Some(PathBuf::from(r"C:\Users\x")),
+            game: Some(PathBuf::from(r"D:\Steam\common\Game")),
+            ..PathVars::default()
+        };
+        for bad in [
+            r"\\attacker.example\share\x",
+            "//attacker.example/share",
+            "{{p|userprofile}}",
+            r"{{p|userprofile}}\*",
+            r"{{p|userprofile}}\Documents",
+            "{{p|appdata}}",
+            r"C:\",
+        ] {
+            assert_eq!(expand(bad, &vars), None, "{bad}");
+        }
+        for ok in [
+            r"{{p|appdata}}\StardewValley",
+            r"{{p|userprofile}}\Documents\My Games\Skyrim",
+            r"{{p|game}}\*.sav",
+        ] {
+            assert!(expand(ok, &vars).is_some(), "{ok}");
+        }
+    }
     use std::time::Duration;
 
     fn vars(root: &Path) -> PathVars {

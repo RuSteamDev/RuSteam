@@ -4,6 +4,7 @@
 //! on the user's own machine).
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -12,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::App;
-use crate::anticheat;
+use crate::anticheat::{self, AcStatus, StoreListing};
 use crate::pcgw::{self, GameInfo};
 use crate::saves::{self, Location, PathVars};
 use crate::sgdb;
@@ -68,14 +69,11 @@ fn open_url(args: &Value) -> Reply {
     if !url_openable(url) {
         return Err("url_not_openable".to_string());
     }
-    std::process::Command::new("explorer.exe")
-        .arg(url)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    crate::platform::open_in_browser(url).map_err(|e| e.to_string())?;
     Ok(json!({ "opened": true }))
 }
 
-fn open_feedback(args: &Value) -> Reply {
+fn open_feedback(args: &Value, open: impl FnOnce(&str) -> std::io::Result<()>) -> Reply {
     let kind = args
         .get("kind")
         .and_then(Value::as_str)
@@ -86,11 +84,19 @@ fn open_feedback(args: &Value) -> Reply {
         env!("CARGO_PKG_VERSION"),
         &crate::feedback::os_version(),
     );
-    std::process::Command::new("explorer.exe")
-        .arg(url)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    open(&url).map_err(|e| e.to_string())?;
     Ok(json!({ "opened": true }))
+}
+
+/// Native folder dialog. `dir` is `null` when the user cancels.
+async fn pick_folder() -> Reply {
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, Ordering::SeqCst) {
+        return Ok(json!({ "dir": null }));
+    }
+    let picked = blocking(|| rfd::FileDialog::new().pick_folder()).await;
+    OPEN.store(false, Ordering::SeqCst);
+    Ok(json!({ "dir": picked? }))
 }
 
 impl App {
@@ -107,7 +113,8 @@ impl App {
             "art_clear" => self.art_clear(&args).await,
             "restart_steam" => self.restart_steam(),
             "open_url" => open_url(&args),
-            "open_feedback" => open_feedback(&args),
+            "open_feedback" => open_feedback(&args, crate::platform::open_in_browser),
+            "pick_folder" => pick_folder().await,
             "current_app" => self.current_app().await,
             other => self.dispatch_library(other, args).await,
         }
@@ -123,6 +130,14 @@ impl App {
 
     fn cache_dir(&self) -> PathBuf {
         self.config_path.with_file_name("cache")
+    }
+
+    pub(crate) fn anticheat_cache_dir(&self) -> PathBuf {
+        self.cache_dir().join("anticheat")
+    }
+
+    pub(super) fn store_anticheat(&self) -> StoreListing {
+        StoreListing::new(self.anticheat_cache_dir())
     }
 
     fn game_vars(&self, app_id: u32) -> PathVars {
@@ -226,6 +241,13 @@ impl App {
         let dir = dir.ok_or("backup_dir_unset")?;
         let this = Arc::clone(self);
         let report = blocking(move || -> Result<saves::RestoreReport, String> {
+            // Restoring writes files: locked for anti-cheat games.
+            let local = anticheat::check_local(&this.steam, app_id);
+            let listed = this.store_anticheat().lookup(app_id).unwrap_or_default();
+            if let AcStatus::Detected(kinds) = anticheat::with_listed(local, &listed) {
+                let kinds: Vec<String> = kinds.iter().map(ToString::to_string).collect();
+                return Err(format!("anticheat_locked|{}", kinds.join(", ")));
+            }
             // Only listed backups: a name coming from the page is never turned into a path.
             let backup = saves::list_backups(&dir, app_id)
                 .into_iter()
@@ -355,7 +377,28 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::url_openable;
+    use super::{open_feedback, url_openable};
+    use serde_json::json;
+
+    #[test]
+    fn feedback_buttons_open_the_prefilled_github_issue_url() {
+        for (kind, template) in [
+            ("bug", "bug_report.yml"),
+            ("feature", "feature_request.yml"),
+        ] {
+            let mut opened = String::new();
+            open_feedback(&json!({ "kind": kind }), |url| {
+                opened = url.to_string();
+                Ok(())
+            })
+            .unwrap();
+            let expected = format!(
+                "https://github.com/RuSteamDev/RuSteam/issues/new?template={template}&version="
+            );
+            assert!(opened.starts_with(&expected), "{opened}");
+        }
+        assert!(crate::platform::open_in_browser("C:\\Users").is_err());
+    }
 
     #[test]
     fn only_known_https_hosts_open() {

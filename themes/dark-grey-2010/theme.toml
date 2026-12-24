@@ -1,7 +1,7 @@
-name = "2010 Dark Grey"
+name = "Classic"
 author = "RuSteam contributors"
 version = "1.1.0"
-description = "The classic Steam (2010) neutral dark-grey look with a steel-blue accent."
+description = "Neutral dark-grey classic look with a steel-blue accent."
 
 # Shapes, bevels and density live in layout.css, which is loaded automatically.
 # Palette theme: Steam's colors are remapped in HSL space at runtime (no CSS file needed).

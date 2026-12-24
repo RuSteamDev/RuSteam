@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rusteam_injector::payload::Palette;
-use rusteam_injector::style::MAX_CSS_BYTES;
+use rusteam_injector::style::{check_untrusted, MAX_CSS_BYTES};
 use serde::Deserialize;
 use tokio::sync::watch;
 use tokio::time::{interval, sleep, MissedTickBehavior};
@@ -244,6 +244,12 @@ pub fn load(themes_dir: &Path, name: &str) -> Result<Theme, ThemeError> {
         css.push('\n');
     }
 
+    // Checked on the joined text: a comment or string can run from one file into the next.
+    check_untrusted(&css).map_err(|reason| ThemeError::InvalidFile {
+        file: "theme CSS".to_string(),
+        reason,
+    })?;
+
     Ok(Theme {
         id: name.to_string(),
         dir,
@@ -322,11 +328,26 @@ pub fn list(themes_dir: &Path) -> Result<Vec<ThemeEntry>, ThemeError> {
         if validate_name(&id).is_err() {
             continue;
         }
-        let meta = read_manifest(&entry.path());
+        let meta = read_manifest(&entry.path()).map(|mut meta| {
+            rename_old_bundled(&id, &mut meta.name);
+            meta
+        });
         entries.push(ThemeEntry { id, meta });
     }
     entries.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(entries)
+}
+
+/// Bundled themes are never overwritten in the user's folder, so copies made by older versions
+/// still carry the year-numbered names. A name the user changed is left alone.
+fn rename_old_bundled(id: &str, name: &mut String) {
+    let new = match (id, name.as_str()) {
+        ("army-green-2004", "2004 Army Green") => "Old VGUI",
+        ("dark-grey-2010", "2010 Dark Grey") => "Classic",
+        ("blue-black-2013", "2013 Blue Black") => "Classic Blue",
+        _ => return,
+    };
+    *name = new.to_string();
 }
 
 /// List of the folder's files (path, modified time, size), used to detect changes.
@@ -674,6 +695,33 @@ mod tests {
                 entry.id
             );
         }
+    }
+
+    #[test]
+    fn remote_css_is_refused_and_old_bundled_names_are_replaced() {
+        let (_tmp, dir) = themes();
+        for (id, file, text) in [
+            (
+                "evil",
+                "theme.css",
+                "a{background:url(https://evil.example/x)}",
+            ),
+            ("dark-grey-2010", "theme.toml", "name = \"2010 Dark Grey\""),
+            ("army-green-2004", "theme.toml", "name = \"My Green\""),
+        ] {
+            fs::create_dir_all(dir.join(id)).unwrap();
+            fs::write(dir.join(id).join(file), text).unwrap();
+        }
+        assert!(matches!(
+            load(&dir, "evil"),
+            Err(ThemeError::InvalidFile { reason, .. }) if reason.contains("url()")
+        ));
+        let name = |id: &str| {
+            let entry = list(&dir).unwrap().into_iter().find(|e| e.id == id);
+            entry.unwrap().meta.unwrap().name
+        };
+        assert_eq!(name("dark-grey-2010"), "Classic");
+        assert_eq!(name("army-green-2004"), "My Green");
     }
 
     #[test]

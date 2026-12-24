@@ -18,6 +18,7 @@ use std::path::Path;
 use rusteam_injector::{art, probe_debug_port, style, PortProbe};
 
 use crate::config::Config;
+use crate::state::State;
 use crate::steam::flag::{self, DisableOutcome};
 use crate::steam::SteamInstall;
 use crate::{autostart, freezer, series};
@@ -73,7 +74,10 @@ pub async fn run(
     steps.push(unfreeze_all(config, steam, port, steam_online).await);
 
     steps.push(if steam_online {
-        match art::eval_in_steam_ui(port, &series::remove_script()).await {
+        let owned = State::load(state_path)
+            .map(|state| state.series_collections)
+            .unwrap_or_default();
+        match art::eval_in_steam_ui(port, &series::remove_script(&owned)).await {
             Ok(removed) => ok(
                 "Series collections",
                 format!("removed {} collection(s)", removed.as_u64().unwrap_or(0)),

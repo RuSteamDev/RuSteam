@@ -5,7 +5,7 @@
   if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
   if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
   /* Remove leftovers (panel, style, and the tab of RuSteam 0.1.1 and older) from a previous RuSteam that exited abruptly. */
-  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update').forEach((e) => e.remove());
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-gamebtn, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
   removeStale();
   const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
   const cleanups = [];
@@ -15,6 +15,14 @@
   let open = false;
   let pollTimer = null;
   let rafPending = false;
+  let pendingSave = null;
+  let pendingTimer = null;
+  const flushPending = () => {
+    clearTimeout(pendingTimer);
+    const save = pendingSave;
+    pendingSave = null;
+    if (save) save();
+  };
 
   /*__I18N__*/
 
@@ -120,7 +128,7 @@
     ui.pending.set(id, { resolve, reject });
     setTimeout(() => {
       if (ui.pending.has(id)) { ui.pending.delete(id); reject(new Error(t('timeout'))); }
-    }, 30000);
+    }, cmd === 'pick_folder' ? 600000 : 30000);
     window.rusteamBridge(JSON.stringify({ id, cmd, args: args === undefined ? null : args }));
   });
   const errorText = (msg) => {
@@ -408,10 +416,21 @@
       try { await call('finish_cancel'); renderFinish({}); hideBanner(); } catch (e) { showError(e); }
     });
     const minutes = h('input', { type: 'number', min: '1', max: '240', value: String(dl.idle_minutes), style: 'width:64px' });
-    minutes.addEventListener('change', async () => {
-      try { await call('set_idle_minutes', { value: Number(minutes.value) }); }
-      catch (e) { showError(e); minutes.value = String(dl.idle_minutes); }
+    /* "change" alone only fires on Enter or focus loss, so closing the window dropped the typed value. */
+    let savedMinutes = dl.idle_minutes;
+    const saveMinutes = () => {
+      const value = Number(minutes.value);
+      if (value === savedMinutes) return;
+      call('set_idle_minutes', { value }).then(() => { savedMinutes = value; },
+        (e) => { showError(e); minutes.value = String(savedMinutes); });
+    };
+    minutes.addEventListener('input', () => {
+      clearTimeout(pendingTimer);
+      const value = Number(minutes.value);
+      pendingSave = Number.isInteger(value) && value >= 1 && value <= 240 ? saveMinutes : null;
+      pendingTimer = setTimeout(flushPending, 600);
     });
+    minutes.addEventListener('change', () => { pendingSave = saveMinutes; flushPending(); });
     const downloadCard = section(t('card_downloads'),
       toggleRow(t('dl_idle'), t('dl_idle_desc'), 'idle_only', settings.idle_only),
       row(t('dl_idle_min'), minutes),
@@ -658,6 +677,7 @@
 
   const closePanel = () => {
     if (!open) return;
+    flushPending();
     open = false;
     dimActive(false);
     if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
@@ -731,7 +751,7 @@
     style = h('style', { id: 'rusteam-ui-style' });
     style.textContent = CSS + GAME_CSS;
     (document.head || document.documentElement).append(style);
-    observer = new MutationObserver(schedule);
+    observer = new MutationObserver(() => { mountContextEntry(); schedule(); });
     observer.observe(document.documentElement, { childList: true, subtree: true });
     window.addEventListener('resize', positionPanel);
     window.addEventListener('keydown', onKey, true);

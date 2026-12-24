@@ -1,0 +1,13 @@
+name = "Steam Enhanced"
+author = "RuSteam contributors (inspired by NVHT/Steam-Enhanced, MIT)"
+version = "1.0.0"
+description = "Darker, lower-contrast take on the default look with gently rounded controls."
+
+[palette.surface]
+hue = 220.0
+sat = 0.12
+light_scale = 0.80
+
+[palette.accent]
+hue = 205.0
+sat = 0.85

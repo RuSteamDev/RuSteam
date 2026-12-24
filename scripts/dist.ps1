@@ -1,4 +1,4 @@
-﻿# Builds the RuSteam release packages: the single-file installer (crates\rusteam-installer) and the portable zip.
+# Builds the RuSteam release packages: the single-file installer (crates\rusteam-installer) and the portable zip.
 # Usage:  powershell -ExecutionPolicy Bypass -File scripts\dist.ps1
 # Output (written to the project root): RuSteam-<version>-setup.exe, RuSteam-<version>-portable.zip, SHA256SUMS.txt
 $ErrorActionPreference = 'Stop'
@@ -41,7 +41,7 @@ foreach ($f in 'rusteam.exe', 'rusteam-core.exe') {
 }
 foreach ($f in 'rusteam.exe', 'rusteam-core.exe') { Sign-File (Join-Path $stage $f) }
 Copy-Item 'themes' (Join-Path $stage 'themes') -Recurse
-foreach ($f in 'README.md', 'CREDITS.md', 'CHANGELOG.md', 'LICENSE') { Copy-Item $f $stage }
+foreach ($f in 'README.md', 'CREDITS.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md', 'LICENSE') { Copy-Item $f $stage }
 
 # Remove artifacts of older builds so the project root only holds the current release files.
 Get-ChildItem $root -File | Where-Object { $_.Name -match '^RuSteam-.*-(setup\.exe|portable\.zip)$' -or $_.Name -eq 'SHA256SUMS.txt' } | Remove-Item -Force

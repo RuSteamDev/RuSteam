@@ -39,6 +39,7 @@
   #rusteam-modal .rs-art img { width: 100%; height: 110px; object-fit: contain; display: block; background: #060a0e; }
   #rusteam-modal .rs-art span { display: block; font-size: 11px; color: #8f98a0; margin-top: 3px; }
   #rusteam-modal .rs-row2 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+  .rs-ctx:hover, .rs-ctx:focus { background: #dcdedf !important; color: #171d25 !important; }
   `;
 
   const SUPPORT_KEY = { yes: 's_yes', no: 's_no', hackable: 's_hackable', limited: 's_limited', always_on: 's_always_on', not_applicable: 's_na', unknown: 's_unknown' };
@@ -80,7 +81,43 @@
     if (gameTimer) { clearInterval(gameTimer); gameTimer = null; }
     if (gameBtn) { gameBtn.remove(); gameBtn = null; }
     closeModal();
-    document.querySelectorAll('#rusteam-gamebtn, #rusteam-modal').forEach((e) => e.remove());
+    document.querySelectorAll('#rusteam-gamebtn, #rusteam-modal, .rs-ctx').forEach((e) => e.remove());
+  }
+
+  /* Steam draws the library right-click menu in this window. The game id comes from the React data behind a
+     row (overview.appid); labels are translated and class names are build hashes, so neither is matched.
+     Only the root menu has submenu arrows, and its last row is Properties: the entry goes right above it. */
+  function menuAppId(row) {
+    const key = Object.keys(row).find((k) => k.startsWith('__reactFiber'));
+    for (let fiber = key && row[key], depth = 0; fiber && depth < 12; depth++, fiber = fiber.return) {
+      const overview = fiber.memoizedProps && fiber.memoizedProps.overview;
+      if (overview && overview.appid) return overview.appid;
+    }
+    return null;
+  }
+
+  function mountContextEntry() {
+    for (const arrow of document.querySelectorAll('.contextMenuItem .SVGIcon_DownArrowContextMenu')) {
+      const menu = arrow.closest('.contextMenuItem').parentElement;
+      const last = menu.lastElementChild;
+      if (menu.querySelector('.rs-ctx') || !last || last.getAttribute('role') !== 'menuitem') continue;
+      const appId = menuAppId(last);
+      if (!appId) continue;
+      const item = last.cloneNode(false);
+      item.classList.add('rs-ctx');
+      item.setAttribute('tabindex', '0');
+      item.textContent = t('gt_button');
+      const run = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        /* Escape is how the menu is closed; it must happen before the window below exists. */
+        item.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+        openGameModal(appId);
+      };
+      item.addEventListener('click', run);
+      item.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(e); });
+      last.before(item);
+    }
   }
 
   /* Called after the language changed or was loaded: relabel the button and re-render an open window. */
@@ -166,6 +203,7 @@
 
     const dirInput = h('input', { type: 'text', placeholder: t('sv_dir_ph'), value: (info.backup && info.backup.dir) || '' });
     const autoInput = h('input', { type: 'checkbox', checked: !!(info.backup && info.backup.auto) });
+    const saveDir = async (dir) => { await call('set_backup_dir', { dir }); say(t('sv_dir_saved'), 'rs-ok'); await renderSaves(root, appId); };
     autoInput.addEventListener('change', async () => {
       try { await call('set_setting', { key: 'backup_auto', value: autoInput.checked }); say(t('sv_setting_saved'), 'rs-ok'); }
       catch (e) { autoInput.checked = !autoInput.checked; say(e.message || String(e), 'rs-err'); }
@@ -198,7 +236,8 @@
         act(t('sv_backup_now'), async () => { const r = await call('backup_now', { app_id: appId }); say(t('sv_backed_up', { name: r.name }), 'rs-ok'); await renderSaves(root, appId); }, '')),
       h('div', { class: 'rs-desc' }, t('sv_dir_desc')),
       h('div', { class: 'rs-row2' }, dirInput,
-        act(t('sv_save'), async () => { await call('set_backup_dir', { dir: dirInput.value }); say(t('sv_dir_saved'), 'rs-ok'); await renderSaves(root, appId); }, 'sec')),
+        act(t('sv_browse'), async () => { const r = await call('pick_folder'); if (r.dir) await saveDir(r.dir); }, 'sec'),
+        act(t('sv_save'), () => saveDir(dirInput.value), 'sec')),
       h('label', { class: 'rs-row2' }, autoInput, t('sv_auto')),
       items.length ? h('div', { class: 'rs-desc' }, t('sv_list')) : null,
       items.length ? list : null,

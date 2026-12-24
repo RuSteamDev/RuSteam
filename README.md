@@ -19,7 +19,7 @@ No Electron · No bundled Chromium · Never touches game processes · 100% free 
 > RuSteam is **early software** (v0.1 pre-alpha) and is **not affiliated with, endorsed by, or supported by Valve**.
 > It uses Steam's built-in developer debug port, which Valve could change at any time. While that port is open, any
 > program on your computer can control the Steam interface (see [Security](#security)). Try it on a spare Steam
-> account first. Features marked 🧪 below work but have not been verified in every real-world situation.
+> account first.
 
 ---
 
@@ -72,9 +72,9 @@ the Steam interface only: a **RuSteam** entry in Steam's top-left menu, themes, 
 
 The same Steam library, before and after a theme (the palette engine recolors Steam live, nothing is restarted):
 
-| Default Steam | AMOLED Black | 2004 (army green) |
+| Default Steam | AMOLED Black | Old VGUI |
 | :-: | :-: | :-: |
-| ![Default Steam](docs/img/theme-default.png) | ![AMOLED Black theme](docs/img/theme-amoled-black.png) | ![2004 army green theme](docs/img/theme-2004.png) |
+| ![Default Steam](docs/img/theme-default.png) | ![AMOLED Black theme](docs/img/theme-amoled-black.png) | ![Old VGUI theme](docs/img/theme-2004.png) |
 
 <details>
 <summary>More bundled themes</summary>
@@ -93,7 +93,7 @@ The settings panel opens in its own Steam window from **Steam → RuSteam**, wit
 
 ![RuSteam settings panel](docs/img/panel-sidebar.png)
 
-The **Game tools** button on every game page opens technical info from PCGamingWiki, saves, update freezing and artwork. Freezing is refused for games with anti-cheat (AC Safe Mode):
+The **Game tools** button on every game page (and the **RuSteam: game tools** entry in a game's right-click menu) opens technical info from PCGamingWiki, saves, update freezing and artwork. Freezing is refused for games with anti-cheat (AC Safe Mode):
 
 | Technical info | Updates (anti-cheat game) |
 | :-: | :-: |
@@ -103,24 +103,24 @@ The **Game tools** button on every game page opens technical info from PCGamingW
 
 ## Features
 
-✅ = verified on a real Steam client · 🧪 = implemented and tested, but not verified in every real-world situation
+✅ = verified on a real Steam client
 
 | Feature | Status |
 | :-- | :-- |
 | **RuSteam entry and settings panel** inside Steam's top-left menu | ✅ |
 | **6 interface languages** (English, Türkçe, Русский, Français, Español, Português), switchable instantly in the panel | ✅ |
 | **Potato Mode**: disables animations, blocks autoplay videos, removes blur and shadows for low-end PCs | ✅ |
-| **Themes**: 13 bundled themes (12 palette themes and one CSS example; AMOLED Black, Midnight Purple, Neon, 2004/2010/2013 nostalgia and more), live reload, your own CSS themes | ✅ |
+| **Themes**: 16 bundled themes (AMOLED Black, Midnight Purple, Neon, Classic, Old VGUI, Glass Dusk, Adwaita, Steam Enhanced and more), live reload, your own CSS themes | ✅ |
 | **Game Tools window** on every library and store game page (technical info, saves, updates, artwork) | ✅ |
 | **SteamGridDB artwork**: search and apply covers, heroes and logos with your own free API key | ✅ |
 | **PCGamingWiki card**: widescreen, 21:9, FOV, 60/120 FPS cap and more | ✅ |
 | **Save tools**: open the save folder, back up and restore saves as zip files to any folder (D:\, OneDrive, ...) | ✅ |
-| Automatic backup when a game closes | 🧪 |
+| Automatic backup when a game closes | ✅ |
 | **Sleep Mode**: limits the Steam interface's physical memory while a game runs (physical RAM ≈ 480 → ≈ 90 MB in tests) | ✅ |
 | **AC Safe Mode**: detects EAC / BattlEye / Vanguard and never intervenes in those games | ✅ |
 | **Series grouping**: groups your library into "Series: …" collections using Steam's franchise data | ✅ |
-| **Update freezer** for modded games (Steam's "update only on launch" + read-only manifest + queue guard) | 🧪 |
-| **Download manager**: download only while the PC is idle; sleep or shut down when a download finishes | 🧪 |
+| **Update freezer** for modded games (Steam's "update only on launch" + read-only manifest + queue guard) | ✅ |
+| **Download manager**: download only while the PC is idle; sleep or shut down when a download finishes | ✅ |
 | **Version lock**: pauses itself on untested Steam builds and asks "Try anyway?" | ✅ |
 | Installer, **uninstaller** and portable build | ✅ |
 
@@ -171,12 +171,12 @@ Artwork you applied through Steam's own artwork feature is stored by Steam; rese
 
 **Settings panel.** Click **Steam → RuSteam** (top-left menu); it opens in its own window, above any Steam page. Cards: *Language*, *Status*, *Performance*, *Memory*, *Downloads*, *Library series*, *Steam launch (experimental)* and *Themes*. Changes apply immediately and are saved to `config.toml`.
 
-**Game Tools.** Open any game in your library (or its store page). A **"RuSteam: game tools"** button appears in the bottom-right corner:
+**Game Tools.** Open any game in your library (or its store page). A **"RuSteam: game tools"** button appears in the bottom-right corner; the same entry is in the game's right-click menu in the library:
 
 | Tab | What it does |
 | :-- | :-- |
 | **Technical info** | PCGamingWiki badges (widescreen, 21:9, FOV, 60/120 FPS cap, borderless window, VSync, HDR) and notes. |
-| **Saves** | Locate and open the save folder; back up now; choose a backup folder; automatic backup on game exit; restore (a safety copy of the current saves is made first and no file is ever deleted). |
+| **Saves** | Locate and open the save folder; back up now; choose a backup folder (**Browse** or type it); automatic backup on game exit; restore (a safety copy of the current saves is made first and no file is ever deleted). |
 | **Updates** | Freeze or unfreeze updates for this game (not available for games with anti-cheat). |
 | **Artwork** | Pick covers, hero banners and logos from SteamGridDB; reset to defaults. |
 
@@ -212,12 +212,13 @@ Anything that targets a running game (Sleep Mode, update freezing) is additional
 
 | Situation | Behavior |
 | :-- | :-- |
-| EAC or BattlEye files found in the game folder | No intervention. The panel shows "AC Safe Mode". Freezing updates is refused. |
+| EAC or BattlEye files found in the game folder, or an anti-cheat named on the game's store page | No intervention. The panel shows "AC Safe Mode". Freezing updates and restoring saves are refused. |
 | Vanguard (`vgc.exe`) is running | Same. |
 | No anti-cheat found | Features work as configured. |
 | Install folder or status unknown | Default is **no intervention**. |
+| Store page unreachable and not cached | Freezing is refused; Sleep Mode relies on the local check. |
 
-`rusteam-core anticheat <APPID>` prints the result for a game. VAC has no local signature, so RuSteam can only say that it does not touch the game; a store-category lookup is not implemented yet.
+`rusteam-core anticheat <APPID>` prints the result for a game. VAC has no local signature, so RuSteam can only say that it does not touch the game; a store-category lookup is not implemented yet. The command shows the local check only, not the store notice.
 There is no "zero risk" guarantee: anti-cheat systems and Steam's rules can change. If in doubt, close RuSteam while you play.
 
 ---
@@ -276,7 +277,7 @@ hue = 186.0
 sat = 1.00
 ```
 
-Bundled themes: `amoled-black`, `midnight-purple`, `neon`, `army-green-2004`, `dark-grey-2010`, `blue-black-2013`, `red-black`, `forest-green`, `sunset`, `arctic-teal`, `crimson-dusk`, `desert-sand` and the CSS example `example-hue-shift`.
+Bundled themes: `amoled-black`, `midnight-purple`, `neon`, Old VGUI (`army-green-2004`), Classic (`dark-grey-2010`), Classic Blue (`blue-black-2013`), `glass-dusk`, `adwaita`, `steam-enhanced`, `red-black`, `forest-green`, `sunset`, `arctic-teal`, `crimson-dusk`, `desert-sand` and the CSS example `example-hue-shift`.
 Select one under **Steam → RuSteam → Themes & Custom CSS**. Your own themes go in `themes\<name>\` next to `config.toml` (`%APPDATA%\rusteam\RuSteam\config\themes` for the installed version):
 
 ```text
@@ -287,7 +288,7 @@ themes\my-theme\
 
 Theme names may only contain letters, digits, `-`, `_` and `.`; CSS files must be relative `.css` paths inside the theme folder and at most 2 MiB in total.
 With `[theme] hot_reload = true`, saving a file updates Steam instantly; a broken save keeps the last working CSS.
-**Themes are code**: CSS can load remote content with `url(...)` or `@import`. Install themes only from sources you trust.
+Theme CSS is checked before it is loaded: a file with `@import`, a `url(...)` other than `data:` or `#fragment`, `image-set()`, `expression()`, `-moz-binding` or `behavior` is refused. Still install themes only from sources you trust: CSS can restyle or hide anything in Steam.
 
 ---
 
@@ -428,7 +429,7 @@ To add a language, add a block to `crates/rusteam-injector/assets/i18n.js` with 
 
 ## Credits
 
-Thanks to [@msad12](https://github.com/msad12), who sent the first pull request ([#1](https://github.com/RuSteamDev/RuSteam/pull/1)) with the hardening, bug and security fixes. RuSteam learned from [Project Millennium](https://github.com/SteamClientHomebrew/Millennium) (MIT) and [steam-easygrid](https://github.com/luthor112/steam-easygrid) (MIT); no code was copied. Game data comes from [PCGamingWiki](https://www.pcgamingwiki.com/) (CC BY-NC-SA 3.0) and artwork from [SteamGridDB](https://www.steamgriddb.com/). See [`CREDITS.md`](CREDITS.md).
+Thanks to [@msad12](https://github.com/msad12), who sent the first pull request ([#1](https://github.com/RuSteamDev/RuSteam/pull/1)) with the hardening, bug and security fixes. RuSteam learned from [Project Millennium](https://github.com/SteamClientHomebrew/Millennium) (MIT) and [steam-easygrid](https://github.com/luthor112/steam-easygrid) (MIT); no code was copied from them. The Adwaita theme is the CSS of [Adwaita for Steam](https://github.com/tkashkin/Adwaita-for-Steam); the Glass Dusk and Steam Enhanced presets are inspired by [glass-dusk](https://github.com/Yareli0i/glass-dusk) and [Steam Enhanced](https://github.com/NVHT/Steam-Enhanced) (all MIT); their license texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Game data comes from [PCGamingWiki](https://www.pcgamingwiki.com/) (CC BY-NC-SA 3.0) and artwork from [SteamGridDB](https://www.steamgriddb.com/). See [`CREDITS.md`](CREDITS.md).
 
 ---
 
