@@ -11,6 +11,15 @@ pub fn show_message(title: &str, text: &str) {
     imp::show_message(title, text);
 }
 
+/// Opens an `https` URL in the default browser. `explorer.exe <url>` is not used: it splits its
+/// command line at `=` and `,`, so a URL with a query string opens the Documents folder instead.
+pub fn open_in_browser(url: &str) -> std::io::Result<()> {
+    if !url.starts_with("https://") {
+        return Err(std::io::Error::other("only https URLs can be opened"));
+    }
+    imp::open_in_browser(url)
+}
+
 /// Lock that ensures only one RuSteam instance runs per user session.
 /// The lock is released on drop (or when the process exits).
 pub struct SingleInstance {
@@ -67,6 +76,27 @@ mod imp {
         }
     }
 
+    pub fn open_in_browser(url: &str) -> std::io::Result<()> {
+        let (verb, url) = (wide("open"), wide(url));
+        // SAFETY: Both strings are NUL-terminated and live for the duration of the call; the other
+        // pointers may be null.
+        let result = unsafe {
+            windows_sys::Win32::UI::Shell::ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                url.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+            )
+        };
+        // Values of 32 and below are error codes.
+        if result as usize <= 32 {
+            return Err(std::io::Error::other("Windows could not open the link"));
+        }
+        Ok(())
+    }
+
     pub struct Guard(*mut c_void);
 
     // SAFETY: The mutex handle is only closed on drop; it can be moved between threads.
@@ -102,6 +132,10 @@ mod imp {
     }
 
     pub fn show_message(_title: &str, _text: &str) {}
+
+    pub fn open_in_browser(_url: &str) -> std::io::Result<()> {
+        Err(std::io::Error::other("Windows only"))
+    }
 
     pub struct Guard;
 

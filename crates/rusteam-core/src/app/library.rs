@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use super::App;
 use crate::downloads::{self, FinishAction, Planner, Settings, Snapshot};
+use crate::state::State;
 use crate::{freezer, series};
 
 type Reply = Result<Value, String>;
@@ -18,6 +19,16 @@ fn app_id(args: &Value) -> Result<u32, String> {
         .and_then(|id| u32::try_from(id).ok())
         .filter(|id| *id > 0)
         .ok_or_else(|| "invalid game id (app_id)".to_string())
+}
+
+/// Codes the panel translates (`err_<code>` in `i18n.js`); the CLI keeps the English text.
+fn refusal_code(refusal: freezer::Refusal) -> String {
+    use freezer::Refusal;
+    match refusal {
+        Refusal::NotInstalled => "not_installed".to_string(),
+        Refusal::AntiCheat(kinds) => format!("anticheat_locked|{}", kinds.join(", ")),
+        Refusal::Unverified(_) => "anticheat_unverified".to_string(),
+    }
 }
 
 pub(super) struct LibraryState {
@@ -128,6 +139,7 @@ impl App {
             config.downloads.idle_minutes = minutes as u32;
             Ok(())
         })?;
+        self.planner().clear_snooze();
         Ok(json!({ "idle_minutes": minutes }))
     }
 
@@ -144,7 +156,12 @@ impl App {
 
     async fn freeze_app(&self, args: &Value) -> Reply {
         let app_id = app_id(args)?;
-        let manifest = freezer::check_freezable(&self.steam, app_id).map_err(|e| e.to_string())?;
+        let (steam, store) = (self.steam.clone(), self.store_anticheat());
+        let manifest =
+            tokio::task::spawn_blocking(move || freezer::check_freezable(&steam, &store, app_id))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(refusal_code)?;
         let behavior = eval_in_steam_ui(
             self.port,
             &format!("(() => {{ SteamClient.Apps.SetAppAutoUpdateBehavior({app_id}, 1); return true; }})()"),
@@ -234,16 +251,31 @@ impl App {
         if selected.is_empty() {
             return Err("no_series_selected".to_string());
         }
-        let made = eval_in_steam_ui(self.port, &series::apply_script(&selected))
+        let path = State::path_next_to(&self.config_path);
+        let mut state = State::load(&path).map_err(|e| e.to_string())?;
+        let script = series::apply_script(&selected, &state.series_collections);
+        let made = eval_in_steam_ui(self.port, &script)
             .await
             .map_err(|e| e.to_string())?;
-        Ok(json!({ "collections": made }))
+        let made: Vec<String> = serde_json::from_value(made).map_err(|e| e.to_string())?;
+        for id in &made {
+            if !state.series_collections.contains(id) {
+                state.series_collections.push(id.clone());
+            }
+        }
+        state.save(&path).map_err(|e| e.to_string())?;
+        Ok(json!({ "collections": made.len() }))
     }
 
     async fn series_remove(&self) -> Reply {
-        let removed = eval_in_steam_ui(self.port, &series::remove_script())
+        let path = State::path_next_to(&self.config_path);
+        let mut state = State::load(&path).map_err(|e| e.to_string())?;
+        let script = series::remove_script(&state.series_collections);
+        let removed = eval_in_steam_ui(self.port, &script)
             .await
             .map_err(|e| e.to_string())?;
+        state.series_collections.clear();
+        state.save(&path).map_err(|e| e.to_string())?;
         Ok(json!({ "removed": removed }))
     }
 }

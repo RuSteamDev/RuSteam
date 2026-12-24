@@ -126,6 +126,11 @@ impl Planner {
         Ok(())
     }
 
+    /// A changed idle setting applies at once, even right after the user resumed a download.
+    pub fn clear_snooze(&mut self) {
+        self.snooze_until = None;
+    }
+
     pub fn cancel(&mut self) {
         self.armed = None;
         self.countdown = None;

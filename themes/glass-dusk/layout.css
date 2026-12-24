@@ -1,0 +1,9 @@
+/* RuSteam original rules; see THIRD_PARTY_NOTICES.md for the inspiration. */
+.DialogButton, .DialogDropDown, .DialogInput, .DialogInput_Wrapper {
+  border-radius: 10px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background-color: rgba(255, 255, 255, 0.07) !important;
+  background-image: none !important;
+  backdrop-filter: blur(12px);
+}
+.contextMenuItem { border-radius: 6px; }

@@ -169,6 +169,7 @@ pub async fn run(params: Params, stop: impl Future<Output = ()>) -> Result<()> {
         crate::sleep::SystemEnv {
             steam: steam.clone(),
             port,
+            store_cache: app.anticheat_cache_dir(),
         },
         crate::winproc::Tuner::new(steam.root().to_path_buf()),
         app.perf_receiver(),

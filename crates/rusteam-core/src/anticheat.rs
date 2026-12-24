@@ -7,14 +7,15 @@
 //! - EAC and BattlEye are recognized from known file/folder names in the game folder.
 //! - Vanguard does not live in the game folder; it is recognized only from the running process
 //!   (`vgc.exe`).
-//! - VAC cannot be recognized from local files; the "Valve Anti-Cheat" category in the Steam store
-//!   data is checked instead (requires network, cached). Without network, VAC **cannot be ruled
-//!   out**.
+//! - Some games ship no anti-cheat files but declare one on their store page; that notice is read
+//!   too ([`StoreListing`], requires network, cached). VAC is not recognized.
 //! - If the game folder cannot be found, the result is `Unknown` and we stay on the safe side (no
 //!   intervention).
 
 use std::fmt;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::steam::SteamInstall;
 
@@ -24,6 +25,8 @@ pub enum Kind {
     BattlEye,
     Vanguard,
     Vac,
+    /// An anti-cheat named on the store page that is none of the above.
+    Other,
 }
 
 impl fmt::Display for Kind {
@@ -33,6 +36,7 @@ impl fmt::Display for Kind {
             Self::BattlEye => "BattlEye",
             Self::Vanguard => "Vanguard",
             Self::Vac => "VAC",
+            Self::Other => "Anti-Cheat",
         })
     }
 }
@@ -251,22 +255,120 @@ fn check_with(install_dir: Option<PathBuf>, processes: Vec<Kind>) -> AcStatus {
     }
 }
 
-/// Adds the VAC information to the local result. If `vac` is `None` (no network), the result is unchanged.
-pub fn with_vac(status: AcStatus, vac: Option<bool>) -> AcStatus {
-    if vac != Some(true) {
+/// Adds the anti-cheats named on the store page to the local result. An empty list changes nothing.
+pub fn with_listed(status: AcStatus, listed: &[Kind]) -> AcStatus {
+    if listed.is_empty() {
         return status;
     }
-    match status {
-        AcStatus::Detected(mut kinds) => {
-            kinds.push(Kind::Vac);
-            kinds.sort();
-            kinds.dedup();
-            AcStatus::Detected(kinds)
-        }
-        _ => AcStatus::Detected(vec![Kind::Vac]),
+    let mut kinds = status.kinds().to_vec();
+    kinds.extend_from_slice(listed);
+    kinds.sort();
+    kinds.dedup();
+    AcStatus::Detected(kinds)
+}
+
+fn kind_from_name(name: &str) -> Kind {
+    let name = name.to_ascii_lowercase();
+    if name.contains("easy anti") {
+        Kind::EasyAntiCheat
+    } else if name.contains("battleye") {
+        Kind::BattlEye
+    } else if name.contains("vanguard") {
+        Kind::Vanguard
+    } else if name == "vac" || name.contains("valve anti") {
+        Kind::Vac
+    } else {
+        Kind::Other
     }
 }
 
+/// The store page's anti-cheat notice. `None` if this is not the app's store page (age check,
+/// error page), so that "nothing listed" is never concluded from the wrong page.
+fn parse_store_page(html: &str, app_id: u32) -> Option<Vec<Kind>> {
+    if !html.contains(&format!("data-appid=\"{app_id}\"")) {
+        return None;
+    }
+    if !html.contains("anticheat_section") {
+        return Some(Vec::new());
+    }
+    let mut kinds: Vec<Kind> = html
+        .split("class=\"anticheat_name\">")
+        .skip(1)
+        .filter_map(|rest| rest.split('<').next())
+        .map(|name| kind_from_name(name.trim()))
+        .collect();
+    if kinds.is_empty() {
+        kinds.push(Kind::Other);
+    }
+    kinds.sort();
+    kinds.dedup();
+    Some(kinds)
+}
+
+const STORE_URL: &str = "https://store.steampowered.com";
+const STORE_CACHE_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const MAX_STORE_PAGE: u64 = 4 * 1024 * 1024;
+
+/// Anti-cheat listed on a game's store page (e.g. Brawlhalla lists Easy Anti-Cheat but has no
+/// such folder), cached on disk. The API (`appdetails`) does not carry this information.
+pub struct StoreListing {
+    cache: PathBuf,
+    base: String,
+}
+
+impl StoreListing {
+    pub fn new(cache: PathBuf) -> Self {
+        Self {
+            cache,
+            base: STORE_URL.to_string(),
+        }
+    }
+
+    /// `None` if it cannot be told (no network and nothing cached). Blocks: call it off the runtime.
+    pub fn lookup(&self, app_id: u32) -> Option<Vec<Kind>> {
+        let file = self.cache.join(format!("{app_id}.txt"));
+        let cached = std::fs::read_to_string(&file)
+            .ok()
+            .map(|text| text.lines().map(kind_from_name).collect::<Vec<_>>());
+        let fresh = std::fs::metadata(&file)
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < STORE_CACHE_AGE));
+        if fresh && cached.is_some() {
+            return cached;
+        }
+        let Some(kinds) = self.fetch(app_id) else {
+            // A stale answer is better than none.
+            return cached;
+        };
+        let text: String = kinds.iter().map(|k| format!("{k}\n")).collect();
+        if std::fs::create_dir_all(&self.cache).is_ok() {
+            let _ = std::fs::write(&file, text);
+        }
+        Some(kinds)
+    }
+
+    fn fetch(&self, app_id: u32) -> Option<Vec<Kind>> {
+        let response = crate::net::agent()
+            .get(&format!("{}/app/{app_id}/?l=english", self.base))
+            .set("Cookie", "birthtime=0; wants_mature_content=1")
+            .call()
+            .ok()?;
+        // Delisted games redirect to the store front page: there is no listing to honour.
+        if (300..400).contains(&response.status()) {
+            let front = response
+                .header("Location")
+                .is_some_and(|to| to.trim_end_matches('/') == self.base);
+            return front.then(Vec::new);
+        }
+        let mut body = Vec::new();
+        response
+            .into_reader()
+            .take(MAX_STORE_PAGE)
+            .read_to_end(&mut body)
+            .ok()?;
+        parse_store_page(&String::from_utf8_lossy(&body), app_id)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,19 +534,49 @@ mod tests {
     }
 
     #[test]
-    fn vac_flag_turns_a_clean_result_into_a_detection() {
+    fn listed_anticheat_turns_a_clean_result_into_a_detection() {
         assert_eq!(
-            with_vac(AcStatus::NoneFound, Some(true)),
-            AcStatus::Detected(vec![Kind::Vac])
+            with_listed(AcStatus::NoneFound, &[Kind::EasyAntiCheat]),
+            AcStatus::Detected(vec![Kind::EasyAntiCheat])
         );
+        assert_eq!(with_listed(AcStatus::NoneFound, &[]), AcStatus::NoneFound);
         assert_eq!(
-            with_vac(AcStatus::NoneFound, Some(false)),
-            AcStatus::NoneFound
-        );
-        assert_eq!(with_vac(AcStatus::NoneFound, None), AcStatus::NoneFound);
-        assert_eq!(
-            with_vac(AcStatus::Detected(vec![Kind::BattlEye]), Some(true)),
+            with_listed(AcStatus::Detected(vec![Kind::BattlEye]), &[Kind::Vac]),
             AcStatus::Detected(vec![Kind::BattlEye, Kind::Vac])
         );
+    }
+
+    /// The markup of Brawlhalla's store page.
+    const EAC_PAGE: &str = r#"<div data-appid="291550"></div><div class="anticheat_section DRM_notice" >
+        <div>Uses Kernel Level Anti-Cheat</div>
+        <div class="anticheat_name">Easy Anti-Cheat<span class="anticheat_uninstalls"></span></div>"#;
+
+    #[test]
+    fn store_page_notice_is_parsed() {
+        assert_eq!(
+            parse_store_page(EAC_PAGE, 291550),
+            Some(vec![Kind::EasyAntiCheat])
+        );
+        assert_eq!(
+            parse_store_page(r#"<div data-appid="5"></div>"#, 5),
+            Some(vec![])
+        );
+        assert_eq!(parse_store_page("<html>age check</html>", 5), None);
+    }
+
+    #[test]
+    fn store_answer_is_cached_and_survives_going_offline() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (base, requests) =
+            crate::net::testing::serve(vec![("/app/291550/", 200, EAC_PAGE.as_bytes().to_vec())]);
+        let mut store = StoreListing {
+            cache: tmp.path().to_path_buf(),
+            base,
+        };
+        assert_eq!(store.lookup(291550), Some(vec![Kind::EasyAntiCheat]));
+        assert_eq!(store.lookup(5), None, "a failed request is not an answer");
+        store.base = "http://127.0.0.1:1".to_string();
+        assert_eq!(store.lookup(291550), Some(vec![Kind::EasyAntiCheat]));
+        assert_eq!(requests.try_iter().count(), 2);
     }
 }

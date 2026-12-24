@@ -214,8 +214,9 @@ pub fn collect_script() -> &'static str {
     COLLECT_JS
 }
 
-/// Saves the selected groups as Steam collections (updates the apps if one with the same name exists).
-pub fn apply_script(groups: &[(String, Vec<u32>)]) -> String {
+/// Saves the selected groups as Steam collections. Only collections in `owned` (made by RuSteam
+/// earlier) are reused; a group whose name the user already uses is skipped. Returns the IDs.
+pub fn apply_script(groups: &[(String, Vec<u32>)], owned: &[String]) -> String {
     let data: Vec<serde_json::Value> = groups
         .iter()
         .map(|(name, apps)| serde_json::json!({ "name": collection_name(name), "apps": apps }))
@@ -223,33 +224,36 @@ pub fn apply_script(groups: &[(String, Vec<u32>)]) -> String {
     format!(
         "(async () => {{ \
            const groups = {data}; \
-           let made = 0; \
+           const owned = {owned}; \
+           const made = []; \
            for (const g of groups) {{ \
              let c = collectionStore.userCollections.find((x) => x.displayName === g.name); \
+             if (c && !owned.includes(c.id)) continue; \
              const ov = g.apps.map((id) => appStore.GetAppOverviewByAppID(id)).filter(Boolean); \
              if (!c) {{ c = collectionStore.NewUnsavedCollection(g.name, undefined, []); }} \
              c.AddApps(ov); \
              await c.Save(); \
-             made += 1; \
+             made.push(c.id); \
            }} \
            return made; \
          }})()",
-        data = serde_json::Value::Array(data)
+        data = serde_json::Value::Array(data),
+        owned = serde_json::json!(owned)
     )
 }
 
-pub fn remove_script() -> String {
-    let prefix = serde_json::Value::String(PREFIX.to_string());
+/// Deletes the collections in `owned` and returns how many there were.
+pub fn remove_script(owned: &[String]) -> String {
     format!(
         "(async () => {{ \
-           const prefix = {prefix}; \
-           const mine = collectionStore.userCollections.filter((c) => c.displayName && c.displayName.startsWith(prefix)); \
+           const owned = {owned}; \
+           const mine = collectionStore.userCollections.filter((c) => owned.includes(c.id)); \
            for (const c of mine) {{ await c.Delete(); }} \
            return mine.length; \
-         }})()"
+         }})()",
+        owned = serde_json::json!(owned)
     )
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,9 +376,12 @@ mod tests {
 
     #[test]
     fn scripts_embed_names_safely() {
-        let script = apply_script(&[("Ev\"il'; alert(1);//".to_string(), vec![1, 2])]);
+        let script = apply_script(&[("Ev\"il'; alert(1);//".to_string(), vec![1, 2])], &[]);
         assert!(script.contains(r#""Series: Ev\"il'; alert(1);//""#));
-        assert!(remove_script().contains("\"Series: \""));
+        assert!(script.contains("!owned.includes(c.id)) continue"));
+        // Removal goes by the recorded IDs, never by the name prefix.
+        let remove = remove_script(&["uc-1".to_string()]);
+        assert!(remove.contains(r#"["uc-1"]"#) && !remove.contains(PREFIX));
         assert_eq!(
             collection_name(&"x".repeat(100)).chars().count(),
             PREFIX.len() + 60

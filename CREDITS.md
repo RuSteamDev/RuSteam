@@ -1,7 +1,7 @@
 # Credits and sources
 
 RuSteam is an independent project written in pure Rust. We learned **ideas and approaches** from the projects below;
-no code was copied from them (we have our own Rust implementations). Both projects are MIT-licensed and are
+no code was copied from them, except the Adwaita theme's CSS (see the table). These projects are MIT-licensed and are
 credited here out of respect for their copyright.
 
 ## Contributors
@@ -20,6 +20,7 @@ credited here out of respect for their copyright.
 |---------|---------|----------------------------------|
 | [Project Millennium](https://github.com/SteamClientHomebrew/Millennium) — © 2026 Project Millennium | MIT | The idea of injecting CSS/JS into Steam's CEF layer, the theme folder layout (`theme.toml` + CSS), and version-compatibility concerns. RuSteam instead uses only the local CDP (Chrome DevTools Protocol) and pure Rust. |
 | [steam-easygrid](https://github.com/luthor112/steam-easygrid) — © 2025 luthor112 | MIT | The approach of applying custom Steam artwork with `SetCustomArtworkForApp`; converting images to PNG before applying them, because WebP images can crash Steam (RuSteam does this with the `image` library); and the idea of keeping artwork settings backup-friendly. |
+| [glass-dusk](https://github.com/Yareli0i/glass-dusk), [Adwaita for Steam](https://github.com/tkashkin/Adwaita-for-Steam), [Steam Enhanced](https://github.com/NVHT/Steam-Enhanced) | MIT | The Adwaita theme ships Adwaita for Steam's CSS (© 2022 Anatoliy Kashkin); Glass Dusk and Steam Enhanced presets are our own rules inspired by the others. Full notices: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). |
 
 ## Data and services
 

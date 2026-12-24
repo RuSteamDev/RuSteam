@@ -1,7 +1,7 @@
-name = "2013 Blue Black"
+name = "Classic Blue"
 author = "RuSteam contributors"
 version = "1.1.0"
-description = "The classic Steam (2013) navy-and-black look with a light-blue accent."
+description = "Navy-and-black classic look with a light-blue accent."
 
 # Shapes, bevels and density live in layout.css, which is loaded automatically.
 # Palette theme: Steam's colors are remapped in HSL space at runtime (no CSS file needed).

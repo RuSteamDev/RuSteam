@@ -1,0 +1,8 @@
+/* RuSteam original rules; see THIRD_PARTY_NOTICES.md for the inspiration. No fonts are bundled. */
+.DialogButton, .DialogDropDown, .DialogInput, .DialogInput_Wrapper {
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+.contextMenuItem { border-radius: 4px; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { border-radius: 10px !important; }

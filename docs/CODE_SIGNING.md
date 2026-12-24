@@ -14,6 +14,9 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 This applies once the SignPath Foundation approves the project; until then releases are unsigned.
 
+**Application status:** submitted on 24 December 2026, approval pending. After approval, add the repository variable
+`SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN` (see [Signing in CI](#signing-in-ci-signpath)).
+
 **Team roles** (multi-factor authentication is required for GitHub and SignPath access):
 
 | Role | Member |

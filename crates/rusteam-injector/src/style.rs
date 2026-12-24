@@ -142,9 +142,169 @@ async fn run_one(url: &str, port: u16, script: &str) -> Result<bool, CdpError> {
     Ok(session.evaluate(script).await?.as_bool().unwrap_or(false))
 }
 
+/// Refuses theme CSS that could load remote resources or run script: `@import`, `url(...)` other
+/// than `data:` and `#fragment`, image functions that take a URL as a string, `expression()`,
+/// `-moz-binding` and `behavior`. The file is rejected as a whole, never rewritten.
+pub fn check_untrusted(css: &str) -> Result<(), &'static str> {
+    let code = canonical(css);
+    let boundary = |at: usize| {
+        !code[..at]
+            .chars()
+            .next_back()
+            .is_some_and(|c| is_name_char(c) || c == '.')
+    };
+    let has_word = |word: &str| code.match_indices(word).any(|(at, _)| boundary(at));
+
+    if code.contains("@import") {
+        return Err("@import is not allowed");
+    }
+    for (at, found) in code.match_indices("url(") {
+        let target = code[at + found.len()..].trim_start();
+        let target = target.strip_prefix(['"', '\'']).unwrap_or(target);
+        if !(target.starts_with("data:") || target.starts_with('#')) {
+            return Err("url() may only hold data: or #fragment");
+        }
+    }
+    if code.contains("image-set(") || has_word("image(") || has_word("src(") {
+        return Err("image-set(), image() and src() are not allowed");
+    }
+    let behavior = code.match_indices("behavior").any(|(at, word)| {
+        let before = code[..at].trim_end().chars().next_back();
+        matches!(before, None | Some('{' | ';'))
+            && code[at + word.len()..].trim_start().starts_with(':')
+    });
+    if behavior || has_word("expression(") || code.contains("-moz-binding") {
+        return Err("script-capable CSS (expression, -moz-binding, behavior) is not allowed");
+    }
+    Ok(())
+}
+
+fn is_name_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '-' || c == '_' || !c.is_ascii()
+}
+
+/// The CSS as a browser reads it: comments removed, escapes decoded, lowercased. Comments are not
+/// recognized inside strings or unquoted `url(` tokens, exactly as in the browser; otherwise
+/// `url(data:,/*)` would hide what follows from the check.
+fn canonical(css: &str) -> String {
+    let mut chars = css.chars().peekable();
+    let mut out = String::new();
+    let mut quote: Option<char> = None;
+    // Whether the last character belongs to a name, so that `xurl(` is not taken for `url(`.
+    let (mut name_before, mut url_is_own_name) = (false, [false; 3]);
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.peek() {
+                Some('\n' | '\r' | '\u{c}') => {
+                    chars.next();
+                    continue;
+                }
+                Some(h) if h.is_ascii_hexdigit() => {
+                    let mut value = 0;
+                    for _ in 0..6 {
+                        let Some(digit) = chars.peek().and_then(|c| c.to_digit(16)) else {
+                            break;
+                        };
+                        value = value * 16 + digit;
+                        chars.next();
+                    }
+                    if chars.next_if_eq(&'\r').is_some() {
+                        chars.next_if_eq(&'\n');
+                    } else {
+                        chars.next_if(|c| c.is_ascii_whitespace());
+                    }
+                    out.extend(char::from_u32(value).unwrap_or('\u{fffd}').to_lowercase());
+                }
+                _ => out.extend(chars.next().into_iter().flat_map(char::to_lowercase)),
+            }
+            url_is_own_name = [url_is_own_name[1], url_is_own_name[2], name_before];
+            name_before = true;
+            continue;
+        }
+        if let Some(q) = quote {
+            if c == q || matches!(c, '\n' | '\r' | '\u{c}') {
+                quote = None;
+            }
+        } else if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            let mut star = false;
+            for c in chars.by_ref() {
+                if star && c == '/' {
+                    break;
+                }
+                star = c == '*';
+            }
+            out.push(' ');
+            name_before = false;
+            continue;
+        } else if c == '"' || c == '\'' {
+            quote = Some(c);
+        } else if c == '(' && out.ends_with("url") && !url_is_own_name[0] {
+            out.push('(');
+            while chars.next_if(|c| c.is_ascii_whitespace()).is_some() {}
+            if !matches!(chars.peek(), Some('"' | '\'')) {
+                // An unquoted url token: nothing inside is a comment or a string.
+                while let Some(c) = chars.next() {
+                    out.extend(c.to_lowercase());
+                    if c == ')' {
+                        break;
+                    }
+                    if c == '\\' {
+                        out.extend(chars.next().into_iter().flat_map(char::to_lowercase));
+                    }
+                }
+            }
+            name_before = false;
+            continue;
+        }
+        out.extend(c.to_lowercase());
+        url_is_own_name = [url_is_own_name[1], url_is_own_name[2], name_before];
+        name_before = is_name_char(c) || c == '@' || c == '#';
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_and_script_capable_css_is_refused() {
+        for bad in [
+            "@import 'https://evil.example/x.css';",
+            "@IMPORT url(data:text/css,a);",
+            r"@\69mport 'x';",
+            "a{background:url(https://evil.example/?k=1)}",
+            "a{background:URL( '//evil.example/a.png' )}",
+            r"a{background:\75rl(http://evil.example)}",
+            "a{background:u\\\nrl(x)}",
+            "a{background:url(var(--x))}",
+            "a{background:url(data:,/*)}b{background:url(http://evil.example)}/**/",
+            "a{content:\"/*\"}b{background:url(http://evil.example)}/**/",
+            r"\28url(data: url(http://evil.example))",
+            "xurl(data: url(http://evil.example))",
+            "a{background:image-set('https://evil.example/a.png' 1x)}",
+            "a{background:-webkit-image-set('a.png' 1x)}",
+            "a{width:expression(alert(1))}",
+            "a{-moz-binding:none}",
+            "a{color:red; BEHAVIOR : none}",
+        ] {
+            assert!(check_untrusted(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn ordinary_css_is_accepted() {
+        for ok in [
+            "a{color:red} /* @import url(http://example.com) */",
+            "a{scroll-behavior:smooth; overscroll-behavior:contain}",
+            "a{background:url('data:image/png;base64,AAAA')} b{mask:url(#m)}",
+            "a::after{content:\"\\f101\"} .a\\.b{backdrop-filter:blur(2px)}",
+            ".behavior:hover{color:red}",
+        ] {
+            assert_eq!(check_untrusted(ok), Ok(()), "{ok}");
+        }
+    }
     use crate::testing::fake_steam;
 
     #[test]

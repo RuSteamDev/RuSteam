@@ -25,6 +25,8 @@ pub struct State {
     pub autostart_asked: bool,
     /// Has the one-time "RuSteam is active" callout in Steam been dismissed or used?
     pub onboarding_shown: bool,
+    /// IDs of the series collections RuSteam created; no other collection is ever changed or deleted.
+    pub series_collections: Vec<String>,
 }
 
 impl State {
@@ -97,6 +99,7 @@ mod tests {
             owned_debug_flag: Some(PathBuf::from(r"C:\Steam\.cef-enable-remote-debugging")),
             autostart_asked: true,
             onboarding_shown: true,
+            series_collections: vec!["uc-1".to_string()],
         };
         state.save(&path).unwrap();
         assert_eq!(State::load(&path).unwrap(), state);

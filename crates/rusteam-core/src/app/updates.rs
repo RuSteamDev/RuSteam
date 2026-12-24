@@ -46,10 +46,7 @@ impl App {
             Some("diff") => &info.diff_url,
             _ => return Err("unknown link".to_string()),
         };
-        std::process::Command::new("explorer.exe")
-            .arg(url)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        crate::platform::open_in_browser(url).map_err(|e| e.to_string())?;
         Ok(json!({ "opened": true }))
     }
 

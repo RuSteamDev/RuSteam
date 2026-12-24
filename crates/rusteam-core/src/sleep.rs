@@ -84,6 +84,8 @@ pub fn current_game() -> Option<u32> {
 pub struct SystemEnv {
     pub steam: crate::steam::SteamInstall,
     pub port: u16,
+    /// Where store anti-cheat notices are cached.
+    pub store_cache: std::path::PathBuf,
 }
 
 impl Env for SystemEnv {
@@ -93,9 +95,15 @@ impl Env for SystemEnv {
 
     async fn anticheat(&self, app_id: u32) -> AcStatus {
         let steam = self.steam.clone();
-        tokio::task::spawn_blocking(move || crate::anticheat::check_local(&steam, app_id))
-            .await
-            .unwrap_or(AcStatus::Unknown("anti-cheat check failed"))
+        let store = crate::anticheat::StoreListing::new(self.store_cache.clone());
+        tokio::task::spawn_blocking(move || {
+            let local = crate::anticheat::check_local(&steam, app_id);
+            // Offline, the local result stands.
+            let listed = store.lookup(app_id).unwrap_or_default();
+            crate::anticheat::with_listed(local, &listed)
+        })
+        .await
+        .unwrap_or(AcStatus::Unknown("anti-cheat check failed"))
     }
 
     async fn window_hidden(&self) -> Option<bool> {

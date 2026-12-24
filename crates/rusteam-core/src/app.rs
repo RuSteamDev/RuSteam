@@ -483,6 +483,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn idle_minutes_are_saved_and_used_at_once() {
+        let (_dir, app) = app_with(Config::default());
+        app.dispatch("set_idle_minutes", json!({ "value": 1 }))
+            .await
+            .unwrap();
+        let saved = Config::load_or_create(&app.config_path).unwrap();
+        assert_eq!(saved.downloads.idle_minutes, 1);
+        assert_eq!(app.download_settings().idle_threshold.as_secs(), 60);
+    }
+
+    #[tokio::test]
     async fn backup_auto_needs_a_backup_folder_and_language_is_validated() {
         let (_dir, app) = app_with(Config::default());
         let err = app

@@ -1,4 +1,4 @@
-/* 2013 geometry: square corners, flat 1px borders, no bevels.
+/* Classic Blue geometry: square corners, flat 1px borders, no bevels.
    Steam's own class names are per-build hashes, so only the stable Dialog* classes are used.
    The library list is virtualized with fixed row heights, so CSS cannot make it denser. Colors come from the palette in theme.toml. */
 *, *::before, *::after {

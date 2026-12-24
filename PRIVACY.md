@@ -25,6 +25,7 @@ to that service.
 | GitHub (`api.github.com`) | **Automatically**, at most once per start, to check for a newer release. On by default; you can turn it off in the settings panel (`[updates] check = false`). | A plain request for the latest release. |
 | GitHub (`github.com`, `githubusercontent.com`) | When you press **Update**. | A download request for the installer and its checksums. |
 | PCGamingWiki (`pcgamingwiki.com`) | When you open a game tools feature that needs game data, and for save backups, including automatic backups if you enabled them. | The Steam app ID or wiki page name of the game. |
+| Steam Store (`store.steampowered.com`) | When you freeze a game's updates or restore its saves, and when a game starts while Sleep Mode is on. Cached for a week. | The Steam app ID of the game. |
 | SteamGridDB (`steamgriddb.com` and its subdomains) | When you add your API key or search for and apply artwork. | Your API key, the Steam app ID and the artwork you pick. |
 
 Links you open (release notes, feedback, wiki pages) open in your web browser. The feedback link pre-fills the RuSteam
@@ -32,7 +33,7 @@ version and your Windows version on GitHub; nothing is submitted unless you subm
 
 ## What this policy does not cover
 
-The Steam client and Windows make their own network requests. Third-party themes can load remote content through CSS, so
+The Steam client and Windows make their own network requests. Theme CSS that would load remote content is refused, but
 install themes only from sources you trust. GitHub, PCGamingWiki and SteamGridDB apply their own privacy policies.
 
 ## Contact
