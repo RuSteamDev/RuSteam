@@ -92,7 +92,11 @@ pub async fn run(params: Params, stop: impl Future<Output = ()>) -> Result<()> {
     let features = performance::Features::from_config(perf);
 
     let ui_enabled = config.ui.enabled;
-    if config.theme.active.is_none() && !features.any() && !ui_enabled {
+    if config.theme.active.is_none()
+        && config.theme.interface.is_none()
+        && !features.any()
+        && !ui_enabled
+    {
         bail!(
             "nothing to apply. In config.toml, set `[ui] enabled = true`, pick a theme \
              (`[theme] active = \"<name>\"`) or enable an option under `[performance]`"

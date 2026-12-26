@@ -1,0 +1,49 @@
+/* RuSteam original rules. Regions are tagged with data-rs by RuSteam; Steam's class names change with every build. */
+*, *::before, *::after { border-radius: 0 !important; }
+body, button, input, body * { font-family: Tahoma, Verdana, sans-serif !important; }
+
+[data-rs=header], [data-rs=menubar], [data-rs=navbar] { background: #4c5844 !important; }
+[data-rs=navbar] { border-bottom: 1px solid #292e23 !important; }
+[data-rs=tab] {
+  background: #4c5844 !important;
+  border: 1px solid !important;
+  border-color: #889180 #292e23 #292e23 #889180 !important;
+  margin-right: 2px !important;
+  height: 28px !important;
+}
+[data-rs=tab] * { font-size: 12px !important; font-weight: 700 !important; text-transform: none !important; color: #d8ded3 !important; }
+[data-rs=tab][data-rs-on] { background: #3e4637 !important; border-color: #292e23 #889180 #889180 #292e23 !important; }
+[data-rs=tab][data-rs-on] * { color: #c4b550 !important; }
+[data-rs=tab]::after, [data-rs=tab] *::after { display: none !important; }
+
+[data-rs=main] { background: #4c5844 !important; }
+[data-rs=sidebar], [data-rs=sidebar] > * { background: #3e4637 !important; }
+[data-rs=sidebar] > * > * { background-color: transparent !important; }
+[data-rs=sidebar], [data-rs=content] {
+  border: 1px solid !important;
+  border-color: #292e23 #889180 #889180 #292e23 !important;
+  box-sizing: border-box;
+}
+[data-rs=content] { background: #4c5844 !important; }
+[data-rs=sidebar] [role=row] > * { font-size: 11px !important; }
+[data-rs=footer], [data-rs=footer] > :last-child { background: #4c5844 !important; border-top: 1px solid #889180 !important; }
+
+.DialogButton, .DialogDropDown {
+  background: #4c5844 !important;
+  border: 1px solid !important;
+  border-color: #889180 #292e23 #292e23 #889180 !important;
+  box-shadow: none !important;
+  color: #fff !important;
+}
+.DialogButton:active { border-color: #292e23 #889180 #889180 #292e23 !important; }
+.DialogInput, .DialogInput_Wrapper {
+  background: #3e4637 !important;
+  border: 1px solid !important;
+  border-color: #292e23 #889180 #889180 #292e23 !important;
+  box-shadow: none !important;
+}
+.contextMenuItem { font-size: 11px !important; }
+.contextMenuItem:hover { background: #958831 !important; color: #fff !important; }
+::-webkit-scrollbar { width: 16px; height: 16px; }
+::-webkit-scrollbar-track { background: #5a6a50; }
+::-webkit-scrollbar-thumb { background: #4c5844 !important; border: 1px solid; border-color: #889180 #292e23 #292e23 #889180; }

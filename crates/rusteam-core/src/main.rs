@@ -337,9 +337,13 @@ fn list_themes(ctx: &Context) -> Result<()> {
         println!("No themes yet. Create a folder: <themes folder>\\<name>\\theme.css");
         return Ok(());
     }
-    let active = ctx.config.theme.active.as_deref();
+    let picked = &ctx.config.theme;
+    let active: Vec<&str> = [&picked.interface, &picked.active]
+        .into_iter()
+        .filter_map(|n| n.as_deref())
+        .collect();
     for entry in entries {
-        let marker = if active == Some(entry.id.as_str()) {
+        let marker = if active.contains(&entry.id.as_str()) {
             "*"
         } else {
             " "
@@ -350,7 +354,7 @@ fn list_themes(ctx: &Context) -> Result<()> {
             Err(e) => println!("{marker} {}  [INVALID: {e}]", entry.id),
         }
     }
-    if let Some(name) = active {
+    for name in active {
         if !theme::list(&dir)?.iter().any(|e| e.id == name) {
             println!("WARNING: the active theme '{name}' in the config was not found.");
         }

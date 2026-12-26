@@ -22,7 +22,7 @@ use crate::memory::{self, MemoryInfo};
 use crate::performance;
 use crate::state::State;
 use crate::steam::SteamInstall;
-use crate::theme::{self, ThemeContent};
+use crate::theme::{self, Selection, ThemeContent};
 
 /// How long to wait after cleaning memory before measuring the result.
 const CLEAN_SETTLE: Duration = Duration::from_secs(2);
@@ -38,7 +38,7 @@ pub struct App {
     steam: SteamInstall,
     port: u16,
     perf_tx: watch::Sender<PerformanceConfig>,
-    active_tx: watch::Sender<Option<String>>,
+    active_tx: watch::Sender<Selection>,
     quit_tx: watch::Sender<bool>,
     compat_tx: watch::Sender<CompatConfig>,
     sleep_state: std::sync::OnceLock<watch::Receiver<crate::sleep::SleepState>>,
@@ -57,11 +57,23 @@ impl App {
         autostart_exe: Option<PathBuf>,
     ) -> Self {
         let (perf_tx, _) = watch::channel(config.performance.clone());
-        let (active_tx, _) = watch::channel(config.theme.active.clone());
+        let themes_dir = theme::themes_dir(&config_path);
+        let mut config = config;
+        // Before 0.1.6 an interface was picked like any theme.
+        let is_interface = |n: &String| theme::is_interface(&themes_dir, n);
+        if config.theme.interface.is_none()
+            && config.theme.active.as_ref().is_some_and(is_interface)
+        {
+            config.theme.interface = config.theme.active.take();
+        }
+        let (active_tx, _) = watch::channel(Selection {
+            interface: config.theme.interface.clone(),
+            theme: config.theme.active.clone(),
+        });
         let (quit_tx, _) = watch::channel(false);
         let (compat_tx, _) = watch::channel(config.compat.clone());
         Self {
-            themes_dir: theme::themes_dir(&config_path),
+            themes_dir,
             port: config.injector.debug_port,
             config: Mutex::new(config),
             config_path,
@@ -138,7 +150,7 @@ impl App {
         self.perf_tx.subscribe()
     }
 
-    pub fn active_theme_receiver(&self) -> watch::Receiver<Option<String>> {
+    pub fn active_theme_receiver(&self) -> watch::Receiver<Selection> {
         self.active_tx.subscribe()
     }
 
@@ -173,7 +185,8 @@ impl App {
             "set_setting" => self.set_setting(args),
             "set_language" => self.set_language(&args),
             "themes" => self.themes(),
-            "set_theme" => self.set_theme(args),
+            "set_theme" => self.set_theme(args, false),
+            "set_interface" => self.set_theme(args, true),
             "memory" => blocking_memory().await.map(|m| json!(m)),
             "clean_memory" => self.clean_memory().await,
             "set_autostart" => self.set_autostart(args),
@@ -181,7 +194,6 @@ impl App {
             "onboarding_done" => self.onboarding(true),
             "update_status" => Ok(self.update_status().await),
             "update_link" => self.update_link(&args).await,
-            "update_install" => self.update_install().await,
             "quit" => {
                 self.quit_tx.send_replace(true);
                 Ok(json!({ "quitting": true }))
@@ -314,18 +326,22 @@ impl App {
         let items: Vec<Value> = entries
             .into_iter()
             .map(|entry| match entry.meta {
-                Ok(meta) => json!({ "id": entry.id, "name": meta.name, "error": null }),
+                Ok(meta) => json!({
+                    "id": entry.id, "name": meta.name, "error": null,
+                    "interface": meta.kind == "interface", "high_end": meta.high_end,
+                }),
                 Err(e) => json!({ "id": entry.id, "name": "", "error": e.to_string() }),
             })
             .collect();
         Ok(json!({
             "dir": self.themes_dir.display().to_string(),
             "active": self.config().theme.active,
+            "interface": self.config().theme.interface,
             "items": items,
         }))
     }
 
-    fn set_theme(&self, args: Value) -> BridgeResult {
+    fn set_theme(&self, args: Value, interface: bool) -> BridgeResult {
         #[derive(Deserialize)]
         struct Args {
             name: Option<String>,
@@ -334,12 +350,23 @@ impl App {
         if let Some(name) = &name {
             // Validate before selecting: an invalid theme must not corrupt the setting.
             theme::load(&self.themes_dir, name).map_err(|e| e.to_string())?;
+            if theme::is_interface(&self.themes_dir, name) != interface {
+                return Err("wrong kind of theme".to_string());
+            }
         }
-        self.update_config(|config| {
-            config.theme.active = name.clone();
-            Ok(())
+        let selection = self.update_config(|config| {
+            let slot = if interface {
+                &mut config.theme.interface
+            } else {
+                &mut config.theme.active
+            };
+            *slot = name.clone();
+            Ok(Selection {
+                interface: config.theme.interface.clone(),
+                theme: config.theme.active.clone(),
+            })
         })?;
-        self.active_tx.send_replace(name.clone());
+        self.active_tx.send_replace(selection);
         Ok(json!({ "active": name }))
     }
 
@@ -565,13 +592,9 @@ mod tests {
         let (_dir, app) = app_with(config);
         let status = app.dispatch("update_status", Value::Null).await.unwrap();
         assert_eq!(status["available"], false);
-        let err = app
-            .dispatch("update_install", Value::Null)
-            .await
-            .unwrap_err();
-        assert_eq!(err, "update_none");
         let args = json!({ "which": "release" });
-        assert!(app.dispatch("update_link", args).await.is_err());
+        let err = app.dispatch("update_link", args).await.unwrap_err();
+        assert_eq!(err, "update_none");
     }
 
     #[tokio::test]
@@ -651,7 +674,7 @@ mod tests {
         app.dispatch("set_theme", json!({ "name": "good" }))
             .await
             .unwrap();
-        assert_eq!(active.borrow().as_deref(), Some("good"));
+        assert_eq!(active.borrow().theme.as_deref(), Some("good"));
         assert_eq!(
             Config::load_or_create(&app.config_path)
                 .unwrap()
@@ -663,7 +686,49 @@ mod tests {
         app.dispatch("set_theme", json!({ "name": null }))
             .await
             .unwrap();
-        assert_eq!(*active.borrow(), None);
+        assert_eq!(*active.borrow(), Selection::default());
+    }
+
+    #[tokio::test]
+    async fn an_interface_is_picked_separately_from_the_color_theme() {
+        let (dir, app) = app_with(Config::default());
+        let themes = dir.path().join("cfg").join("themes");
+        for (name, manifest) in [("flat", "kind = \"interface\""), ("red", "name = \"Red\"")] {
+            std::fs::create_dir_all(themes.join(name)).unwrap();
+            std::fs::write(themes.join(name).join("theme.toml"), manifest).unwrap();
+            std::fs::write(themes.join(name).join("theme.css"), "a{}").unwrap();
+        }
+        assert!(app
+            .dispatch("set_theme", json!({ "name": "flat" }))
+            .await
+            .is_err());
+        assert!(app
+            .dispatch("set_interface", json!({ "name": "red" }))
+            .await
+            .is_err());
+        app.dispatch("set_theme", json!({ "name": "red" }))
+            .await
+            .unwrap();
+        app.dispatch("set_interface", json!({ "name": "flat" }))
+            .await
+            .unwrap();
+        let picked = app.active_theme_receiver().borrow().clone();
+        assert_eq!(picked.interface.as_deref(), Some("flat"));
+        assert_eq!(picked.theme.as_deref(), Some("red"));
+    }
+
+    #[test]
+    fn an_interface_saved_as_the_theme_moves_to_its_own_setting() {
+        let (dir, steam, _) = fake_steam();
+        let config_path = dir.path().join("cfg").join("config.toml");
+        let adwaita = dir.path().join("cfg").join("themes").join("adwaita");
+        std::fs::create_dir_all(adwaita).unwrap();
+        let mut config = Config::default();
+        config.theme.active = Some("adwaita".to_string());
+        let app = App::new(config, config_path, steam, None);
+        let picked = app.active_theme_receiver().borrow().clone();
+        assert_eq!(picked.interface.as_deref(), Some("adwaita"));
+        assert_eq!(picked.theme, None);
     }
 
     #[tokio::test]

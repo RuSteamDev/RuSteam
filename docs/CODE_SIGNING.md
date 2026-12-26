@@ -9,13 +9,10 @@ warnings may fade over weeks rather than instantly. It is still the proper fix, 
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by
-[SignPath Foundation](https://signpath.org/).
+Releases are unsigned.
 
-This applies once the SignPath Foundation approves the project; until then releases are unsigned.
-
-**Application status:** submitted on 24 December 2026, approval pending. After approval, add the repository variable
-`SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN` (see [Signing in CI](#signing-in-ci-signpath)).
+**Application status:** the SignPath Foundation application of 24 December 2026 was declined because the project is not
+widely known yet (no problem was found with the project itself). It can be submitted again later.
 
 **Team roles** (multi-factor authentication is required for GitHub and SignPath access):
 
@@ -29,7 +26,7 @@ This applies once the SignPath Foundation approves the project; until then relea
 
 | Artifact | Status |
 | :-- | :-- |
-| `RuSteam-<version>-setup.exe` | Signed in CI after approval. |
+| `RuSteam-<version>-setup.exe` | Would be signed in CI after a future approval. |
 | `rusteam.exe`, `rusteam-core.exe` (inside the installer and the portable zip) | Planned; needs the two-stage flow described below. |
 
 **Privacy.** RuSteam has zero telemetry. The network requests it makes, including the update check that is on by default,
@@ -52,7 +49,7 @@ are listed in the [Privacy Policy](../PRIVACY.md).
 `.github/workflows/release.yml` has three steps that sign the installer with SignPath and rewrite `SHA256SUMS.txt` from the
 signed file. They are skipped until you set the repository **variable** `SIGNPATH_ORGANIZATION_ID` and the **secret**
 `SIGNPATH_API_TOKEN`, and the SignPath project uses the slugs `rusteam` and `release-signing` (change them in the workflow if
-yours differ). The in-app updater requires this signature (signer: SignPath Foundation), so it only works for signed releases.
+yours differ). The in-app update notice does not depend on signing: it only opens the release page.
 
 Only the installer is signed in CI today. The two-stage flow (sign `rusteam.exe` and `rusteam-core.exe`, build the installer
 around them, then sign the installer) needs `scripts/dist.ps1` split in two and is not done yet.

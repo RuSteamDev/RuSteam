@@ -66,7 +66,9 @@
       currentApp = null;
     }
     gameTickBusy = false;
-    if (gameBtn) gameBtn.style.display = currentApp && !open && !modal ? 'block' : 'none';
+    /* Adwaita offers Game tools in the right-click menu only. Checked here because seeded theme copies are never updated. */
+    const adwaita = !!getComputedStyle(document.documentElement).getPropertyValue('--adw-window-bg');
+    if (gameBtn) gameBtn.style.display = currentApp && !open && !modal && !adwaita ? 'block' : 'none';
   }
 
   function startGameTools() {

@@ -440,7 +440,10 @@ mod tests {
             "card_updates:",
             "upd_title:",
             "upd_text:",
-            "upd_started:",
+            "upd_update:",
+            "card_interface:",
+            "if_default:",
+            "if_highend:",
         ] {
             assert_eq!(
                 UI_I18N.matches(key).count(),

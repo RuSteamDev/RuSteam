@@ -1,0 +1,11 @@
+name = "Steam 2004 (VGUI)"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "The olive-green window of 2004: Tahoma, raised and sunken bevels, button-style tabs."
+kind = "interface"
+
+# Tints Steam's own panels; a color theme replaces this.
+[palette.surface]
+hue = 85.0
+sat = 0.18
+light_scale = 0.92

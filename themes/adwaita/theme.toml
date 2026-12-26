@@ -1,4 +1,5 @@
 name = "Adwaita"
+kind = "interface"
 author = "tkashkin (Adwaita for Steam, MIT); packaged by RuSteam"
 version = "5.0"
 description = "Makes Steam look like a native GNOME app: header bar, sidebar, library, dialogs and menus (dark)."

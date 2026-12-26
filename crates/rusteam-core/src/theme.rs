@@ -101,6 +101,17 @@ pub struct ThemeMeta {
     pub files: Vec<String>,
     /// Color palette theme: Steam's colors are remapped at runtime (no CSS file needed).
     pub palette: Option<Palette>,
+    /// `"interface"` restyles the layout; anything else is a color theme. One of each can be active.
+    pub kind: String,
+    /// Listed under "For high-end PCs" (blur and animations).
+    pub high_end: bool,
+}
+
+/// The two independent picks.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Selection {
+    pub interface: Option<String>,
+    pub theme: Option<String>,
 }
 
 /// Theme content sent to Steam: CSS and/or a color palette.
@@ -329,25 +340,42 @@ pub fn list(themes_dir: &Path) -> Result<Vec<ThemeEntry>, ThemeError> {
             continue;
         }
         let meta = read_manifest(&entry.path()).map(|mut meta| {
-            rename_old_bundled(&id, &mut meta.name);
+            upgrade_old_bundled(&id, &mut meta);
             meta
         });
+        // No longer shipped, but older versions copied it into the user's folder.
+        if id == "example-hue-shift" && meta.as_ref().is_ok_and(|m| m.name == "Example: Hue Shift")
+        {
+            continue;
+        }
         entries.push(ThemeEntry { id, meta });
     }
     entries.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(entries)
 }
 
+pub fn is_interface(themes_dir: &Path, name: &str) -> bool {
+    theme_dir(themes_dir, name)
+        .and_then(|dir| read_manifest(&dir))
+        .is_ok_and(|mut meta| {
+            upgrade_old_bundled(name, &mut meta);
+            meta.kind == "interface"
+        })
+}
+
 /// Bundled themes are never overwritten in the user's folder, so copies made by older versions
-/// still carry the year-numbered names. A name the user changed is left alone.
-fn rename_old_bundled(id: &str, name: &mut String) {
-    let new = match (id, name.as_str()) {
+/// still carry the year-numbered names and no `kind`. A name the user changed is left alone.
+fn upgrade_old_bundled(id: &str, meta: &mut ThemeMeta) {
+    if id == "adwaita" {
+        meta.kind = "interface".to_string();
+    }
+    let new = match (id, meta.name.as_str()) {
         ("army-green-2004", "2004 Army Green") => "Old VGUI",
         ("dark-grey-2010", "2010 Dark Grey") => "Classic",
         ("blue-black-2013", "2013 Blue Black") => "Classic Blue",
         _ => return,
     };
-    *name = new.to_string();
+    meta.name = new.to_string();
 }
 
 /// List of the folder's files (path, modified time, size), used to detect changes.
@@ -379,14 +407,14 @@ fn collect(dir: &Path, depth: usize, out: &mut Snapshot) {
     }
 }
 
-/// Watches the active theme and publishes its CSS through `tx`.
+/// Watches the selected themes and publishes their combined CSS through `tx`.
 ///
-/// - When `active` changes (e.g. a theme is picked in the UI), the new theme is loaded immediately; `None` removes the CSS.
+/// - When `active` changes (e.g. a theme is picked in the UI), it is loaded immediately; an empty selection removes the CSS.
 /// - If `watch_files` is on, the theme is also reloaded when its files change (live reload).
 /// - If a reload fails, the previous CSS is kept and a warning is logged.
 pub async fn watch_active(
     themes_dir: PathBuf,
-    active: watch::Receiver<Option<String>>,
+    active: watch::Receiver<Selection>,
     tx: watch::Sender<Option<Arc<ThemeContent>>>,
     watch_files: bool,
     shutdown: watch::Receiver<bool>,
@@ -405,7 +433,7 @@ pub async fn watch_active(
 
 async fn watch_active_with(
     themes_dir: PathBuf,
-    mut active: watch::Receiver<Option<String>>,
+    mut active: watch::Receiver<Selection>,
     tx: watch::Sender<Option<Arc<ThemeContent>>>,
     watch_files: bool,
     mut shutdown: watch::Receiver<bool>,
@@ -416,10 +444,15 @@ async fn watch_active_with(
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
     loop {
-        let name = active.borrow_and_update().clone();
-        let outcome = publish_theme(&themes_dir, name.as_deref(), &tx);
-        let dir = name.as_deref().and_then(|n| watch_dir(&themes_dir, n));
-        let mut last = dir.as_deref().map(snapshot);
+        let selection = active.borrow_and_update().clone();
+        let outcome = publish_theme(&themes_dir, &selection, &tx);
+        let dirs: Vec<PathBuf> = [&selection.interface, &selection.theme]
+            .into_iter()
+            .flatten()
+            .filter_map(|n| watch_dir(&themes_dir, n))
+            .collect();
+        let snapshot_all = || dirs.iter().flat_map(|d| snapshot(d)).collect::<Snapshot>();
+        let mut last = snapshot_all();
         let mut active_fixed = false;
         // A transient read error (e.g. an editor still holding the file) is retried a few times
         // even if the files do not change again.
@@ -437,12 +470,12 @@ async fn watch_active_with(
                     }
                     break;
                 }
-                _ = ticker.tick(), if watch_files && name.is_some() => {}
+                _ = ticker.tick(), if watch_files && !dirs.is_empty() => {}
             }
-            let (Some(dir), Some(previous)) = (dir.as_deref(), last.as_ref()) else {
+            if dirs.is_empty() {
                 continue;
-            };
-            if snapshot(dir) == *previous {
+            }
+            if snapshot_all() == last {
                 if !retry {
                     continue;
                 }
@@ -451,8 +484,8 @@ async fn watch_active_with(
             }
             // Editors may write a file in pieces; wait for it to settle.
             sleep(settle).await;
-            last = Some(snapshot(dir));
-            let outcome = publish_theme(&themes_dir, name.as_deref(), &tx);
+            last = snapshot_all();
+            let outcome = publish_theme(&themes_dir, &selection, &tx);
             retry = outcome == Publish::Retry && retries < MAX_RELOAD_RETRIES;
             retries = retries.saturating_add(1);
         }
@@ -472,18 +505,32 @@ enum Publish {
     Retry,
 }
 
+/// Colors first, interface second, so the interface's shapes win over a color theme's.
+fn compose(themes_dir: &Path, selection: &Selection) -> Result<ThemeContent, ThemeError> {
+    let mut content = ThemeContent::default();
+    if let Some(name) = &selection.theme {
+        content = load(themes_dir, name)?.content();
+    }
+    if let Some(name) = &selection.interface {
+        let interface = load(themes_dir, name)?.content();
+        content.css.push_str(&interface.css);
+        content.palette = content.palette.or(interface.palette);
+    }
+    Ok(content)
+}
+
 fn publish_theme(
     themes_dir: &Path,
-    name: Option<&str>,
+    selection: &Selection,
     tx: &watch::Sender<Option<Arc<ThemeContent>>>,
 ) -> Publish {
-    let Some(name) = name else {
+    if *selection == Selection::default() {
         tx.send_if_modified(|current| current.take().is_some());
         return Publish::Done;
-    };
-    match load(themes_dir, name) {
-        Ok(theme) => {
-            let content = theme.content();
+    }
+    match compose(themes_dir, selection) {
+        Ok(content) => {
+            let bytes = content.css.len();
             let changed = tx.send_if_modified(|current| {
                 if current.as_deref() == Some(&content) {
                     return false;
@@ -492,12 +539,12 @@ fn publish_theme(
                 true
             });
             if changed {
-                info!(theme = %name, bytes = theme.css.len(), "theme loaded");
+                info!(?selection, bytes, "theme loaded");
             }
             Publish::Done
         }
         Err(e) => {
-            warn!(theme = %name, error = %e, "failed to load theme; keeping the previous version");
+            warn!(?selection, error = %e, "failed to load theme; keeping the previous version");
             if matches!(e, ThemeError::Io { .. }) {
                 Publish::Retry
             } else {
@@ -724,6 +771,36 @@ mod tests {
         assert_eq!(name("army-green-2004"), "My Green");
     }
 
+    fn pick(name: &str) -> Selection {
+        Selection {
+            theme: Some(name.to_string()),
+            ..Selection::default()
+        }
+    }
+
+    #[test]
+    fn interface_and_color_theme_combine_with_the_interface_last() {
+        let (_tmp, dir) = themes();
+        write(&dir, "i/theme.toml", "kind = \"interface\"\n");
+        write(&dir, "i/layout.css", "I{}");
+        write(&dir, "c/theme.toml", "[palette.surface]\nsat = 0.0\n");
+        write(&dir, "c/theme.css", "C{}");
+        write(&dir, "adwaita/theme.css", "a{}");
+        let selection = Selection {
+            interface: Some("i".to_string()),
+            theme: Some("c".to_string()),
+        };
+        let content = compose(&dir, &selection).unwrap();
+        assert_eq!(content.css, "C{}\nI{}\n");
+        assert!(content.palette.is_some());
+        assert!(is_interface(&dir, "i"));
+        assert!(
+            is_interface(&dir, "adwaita"),
+            "copies seeded by 0.1.5 have no kind"
+        );
+        assert!(!is_interface(&dir, "c"));
+    }
+
     #[test]
     fn missing_theme_is_not_found() {
         let (_tmp, dir) = themes();
@@ -821,7 +898,7 @@ mod tests {
     async fn watch_active_loads_publishes_changes_and_keeps_last_good_css_on_errors() {
         let (_tmp, dir) = themes();
         write(&dir, "t/theme.css", "a{}");
-        let (active_tx, active_rx) = watch::channel(Some("t".to_string()));
+        let (active_tx, active_rx) = watch::channel(pick("t"));
         let (tx, mut rx) = watch::channel::<Option<Arc<ThemeContent>>>(None);
         let (stop_tx, stop_rx) = watch::channel(false);
         let task = tokio::spawn(watch_active_with(
@@ -869,14 +946,14 @@ mod tests {
 
         // Switch to another theme, then remove the theme.
         write(&dir, "u/theme.css", "u{}");
-        active_tx.send(Some("u".to_string())).unwrap();
+        active_tx.send(pick("u")).unwrap();
         timeout(Duration::from_secs(5), rx.changed())
             .await
             .expect("theme switch should be published")
             .unwrap();
         assert_eq!(css_now(&rx).as_deref(), Some("u{}\n"));
 
-        active_tx.send(None).unwrap();
+        active_tx.send(Selection::default()).unwrap();
         timeout(Duration::from_secs(5), rx.changed())
             .await
             .expect("removal should be published")
@@ -911,7 +988,7 @@ mod tests {
             .share_mode(0)
             .open(dir.join("t/theme.css"))
             .unwrap();
-        let (_active_tx, active_rx) = watch::channel(Some("t".to_string()));
+        let (_active_tx, active_rx) = watch::channel(pick("t"));
         let (tx, mut rx) = watch::channel::<Option<Arc<ThemeContent>>>(None);
         let (stop_tx, stop_rx) = watch::channel(false);
         let task = tokio::spawn(watch_active_with(
@@ -945,7 +1022,7 @@ mod tests {
     async fn watch_active_without_file_watching_still_follows_selection() {
         let (_tmp, dir) = themes();
         write(&dir, "t/theme.css", "a{}");
-        let (active_tx, active_rx) = watch::channel(None);
+        let (active_tx, active_rx) = watch::channel(Selection::default());
         let (tx, mut rx) = watch::channel::<Option<Arc<ThemeContent>>>(None);
         let (stop_tx, stop_rx) = watch::channel(false);
         let task = tokio::spawn(watch_active_with(
@@ -958,7 +1035,7 @@ mod tests {
             Duration::from_millis(20),
         ));
 
-        active_tx.send(Some("t".to_string())).unwrap();
+        active_tx.send(pick("t")).unwrap();
         timeout(Duration::from_secs(5), rx.changed())
             .await
             .expect("selected theme should be published")

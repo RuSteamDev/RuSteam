@@ -255,9 +255,12 @@ impl Default for InjectorConfig {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ThemeConfig {
-    /// Name of the active theme folder under `themes/`. If empty, no theme is applied.
+    /// Name of the active color theme folder under `themes/`. If empty, Steam's colors are kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub active: Option<String>,
+    /// Name of the active interface folder (`kind = "interface"`), independent of the colors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interface: Option<String>,
     /// Live-reload when a theme file changes.
     pub hot_reload: bool,
 }
