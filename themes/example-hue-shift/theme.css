@@ -1,5 +1,0 @@
-/* Example theme. To make your own theme, copy this folder and rename it.
-   When you save the file (if theme.hot_reload = true), Steam updates instantly. */
-html {
-  filter: hue-rotate(180deg) !important;
-}

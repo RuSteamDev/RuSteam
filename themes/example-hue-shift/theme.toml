@@ -1,5 +1,0 @@
-name = "Example: Hue Shift"
-author = "RuSteam contributors"
-version = "0.1.0"
-description = "A visible example for trying out the theme engine: rotates all colors by 180°."
-files = ["theme.css"]

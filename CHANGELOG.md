@@ -4,6 +4,23 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-26
+
+### Added
+- **Interface** picker, separate from the color theme: any interface can be combined with any color theme
+- Interfaces written for RuSteam: **Steam 2013** and **Steam 2004 (VGUI)**, plus **Glass** and **Modern** under "For high-end PCs". They need the in-Steam UI to be on (`[ui] enabled`)
+- Steam build 1797911173 is on the tested list
+
+### Removed
+- The `Example: Hue Shift` developer theme
+
+### Fixed
+- With Adwaita, Game tools is no longer offered twice on a game page
+
+### Changed
+- Adwaita moved from the theme list to the interface list (an existing selection moves with it)
+- The update notice's **Update** button opens the release page. It used to download the installer and then always refuse it, because releases are unsigned
+
 ## [0.1.5] - 2026-12-24
 
 ### Added

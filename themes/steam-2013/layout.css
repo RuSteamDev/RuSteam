@@ -1,0 +1,45 @@
+/* RuSteam original rules. Regions are tagged with data-rs by RuSteam; Steam's class names change with every build. */
+*, *::before, *::after { border-radius: 0 !important; }
+body, button, input { font-family: Arial, Helvetica, sans-serif !important; }
+
+[data-rs=header] { background: #171717 !important; border-bottom: 1px solid #000 !important; }
+[data-rs=menubar] { background: #171717 !important; }
+[data-rs=navbar] { background: linear-gradient(#262626, #1b1b1b) !important; border-top: 1px solid #333 !important; }
+[data-rs=tab] * {
+  font-size: 18px !important;
+  font-weight: 400 !important;
+  text-transform: uppercase !important;
+  color: #b8b6b4 !important;
+}
+[data-rs=tab]:hover * { color: #fff !important; }
+[data-rs=tab][data-rs-on] * { color: #5c9fd6 !important; }
+[data-rs=tab]::after, [data-rs=tab] *::after { display: none !important; }
+
+[data-rs=sidebar], [data-rs=sidebar] > * { background: #212121 !important; }
+[data-rs=sidebar] > * > * { background-color: transparent !important; }
+[data-rs=sidebar] { border-right: 1px solid #000 !important; }
+[data-rs=sidebar] [role=row] > * { font-size: 12px !important; }
+[data-rs=content] { background: linear-gradient(#2b2b2b, #1b1b1b 420px) !important; }
+
+[data-rs=footer], [data-rs=footer] > :last-child {
+  background: linear-gradient(#2a2a2a, #161616) !important;
+  border-top: 1px solid #3a3a3a !important;
+}
+
+.DialogButton, .DialogDropDown {
+  background: linear-gradient(#4b4b4b, #303030) !important;
+  border: 1px solid #111 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12) !important;
+  color: #d4d4d4 !important;
+}
+.DialogButton:hover, .DialogDropDown:hover { background: linear-gradient(#5a5a5a, #3b3b3b) !important; color: #fff !important; }
+.DialogButton.Primary { background: linear-gradient(#5c9fd6, #2f6a99) !important; color: #fff !important; }
+.DialogInput, .DialogInput_Wrapper {
+  background: #141414 !important;
+  border: 1px solid #454545 !important;
+  box-shadow: none !important;
+}
+.contextMenuItem { font-size: 12px !important; }
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-track { background: #1b1b1b; }
+::-webkit-scrollbar-thumb { background: #4a4a4a !important; border: 1px solid #111; }

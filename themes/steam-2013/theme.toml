@@ -1,0 +1,9 @@
+name = "Steam 2013"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "The dark-grey Steam of 2013: big text tabs, square gradient buttons, a flat library list."
+kind = "interface"
+
+# Neutral greys instead of Steam's blue; a color theme replaces this.
+[palette.surface]
+sat = 0.0

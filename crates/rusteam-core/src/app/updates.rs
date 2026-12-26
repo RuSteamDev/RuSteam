@@ -1,5 +1,5 @@
-//! Update notice commands. The page can only ask for the cached answer, open one of two links, or
-//! press Update; it never supplies a URL (see `crate::update`).
+//! Update notice commands. The page can only ask for the cached answer or open one of two links;
+//! it never supplies a URL (see `crate::update`).
 
 use serde_json::{json, Value};
 
@@ -48,24 +48,5 @@ impl App {
         };
         crate::platform::open_in_browser(url).map_err(|e| e.to_string())?;
         Ok(json!({ "opened": true }))
-    }
-
-    /// Downloads, verifies and starts the installer. Only reached by pressing Update.
-    pub(super) async fn update_install(&self) -> Reply {
-        let info = self
-            .available_update()
-            .await
-            .cloned()
-            .ok_or("update_none")?;
-        let dir = self.config_path.with_file_name("cache").join("update");
-        let path =
-            tokio::task::spawn_blocking(move || update::download_verified(&info, VERSION, &dir))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| format!("update_failed|{e}"))?;
-        std::process::Command::new(&path)
-            .spawn()
-            .map_err(|e| format!("update_failed|{e}"))?;
-        Ok(json!({ "started": true }))
     }
 }

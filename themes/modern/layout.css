@@ -1,0 +1,34 @@
+/* RuSteam original rules. Regions are tagged with data-rs by RuSteam; Steam's class names change with every build. */
+body, button, input { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif !important; }
+
+body.DesktopUI, [data-rs=header], [data-rs=menubar], [data-rs=navbar], [data-rs=main],
+[data-rs=footer], [data-rs=footer] > * { background: #0e0f13 !important; }
+
+[data-rs=sidebar], [data-rs=content] {
+  background: #17191f !important;
+  border-radius: 14px !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45) !important;
+  overflow: hidden;
+}
+[data-rs=sidebar] { margin: 0 6px 0 10px !important; }
+[data-rs=content] { margin-right: 10px !important; }
+[data-rs=sidebar] > *, [data-rs=sidebar] > * > * { background-color: transparent !important; background-image: none !important; }
+[data-rs=sidebar] [role=row] > * { transition: transform 0.15s ease; }
+[data-rs=sidebar] [role=row] > :hover { transform: translateX(4px); }
+
+[data-rs=tab] { border-radius: 999px !important; margin-right: 6px !important; transition: background 0.2s; }
+[data-rs=tab] * { font-size: 14px !important; font-weight: 600 !important; text-transform: none !important; }
+[data-rs=tab]:hover { background: #1f222b !important; }
+[data-rs=tab][data-rs-on] { background: #2a2f3d !important; box-shadow: inset 0 -2px 0 #6c8cff !important; }
+[data-rs=tab]::after, [data-rs=tab] *::after { display: none !important; }
+
+.DialogButton, .DialogDropDown, .DialogInput, .DialogInput_Wrapper {
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+.DialogButton { transition: transform 0.15s ease, filter 0.15s ease; }
+.DialogButton:hover { transform: translateY(-1px); filter: brightness(1.15); }
+.contextMenuItem { border-radius: 8px !important; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #3a3f4d !important; border-radius: 8px !important; }

@@ -1,0 +1,6 @@
+name = "Glass"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "Frosted translucent panels over a soft gradient, with blur."
+kind = "interface"
+high_end = true

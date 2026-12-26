@@ -1,0 +1,6 @@
+name = "Modern"
+author = "RuSteam contributors"
+version = "1.0.0"
+description = "Floating cards, pill tabs, soft shadows and smooth hovers."
+kind = "interface"
+high_end = true

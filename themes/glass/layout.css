@@ -1,0 +1,41 @@
+/* RuSteam original rules. Regions are tagged with data-rs by RuSteam; Steam's class names change with every build. */
+:has(> [data-rs=header]) {
+  background:
+    radial-gradient(1100px 700px at 8% 0%, #3b2a7a 0%, transparent 60%),
+    radial-gradient(900px 700px at 100% 100%, #0f5868 0%, transparent 60%),
+    #12131c !important;
+}
+[data-rs=header], [data-rs=menubar], [data-rs=main], [data-rs=main] > *, [data-rs=main] > * > *, [data-rs=footer] > * {
+  background: transparent !important;
+}
+
+[data-rs=sidebar], [data-rs=content], [data-rs=navbar], [data-rs=footer] > :last-child {
+  background: rgba(255, 255, 255, 0.05) !important;
+  backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 16px !important;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+[data-rs=sidebar] { margin: 0 6px 0 8px !important; }
+[data-rs=content] { margin-right: 8px !important; }
+[data-rs=navbar] { margin: 0 8px 6px !important; width: auto !important; }
+[data-rs=sidebar] > *, [data-rs=sidebar] > * > *, [data-rs=sidebar] > * > * > *, [data-rs=content] > *, [data-rs=content] > * > * { background-color: transparent !important; background-image: none !important; }
+
+[data-rs=tab] { transition: background 0.2s; border-radius: 10px !important; }
+[data-rs=tab]:hover { background: rgba(255, 255, 255, 0.08) !important; }
+[data-rs=tab][data-rs-on] { background: rgba(255, 255, 255, 0.14) !important; }
+[data-rs=tab]::after, [data-rs=tab] *::after { display: none !important; }
+
+.DialogButton, .DialogDropDown, .DialogInput, .DialogInput_Wrapper {
+  border-radius: 12px !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  background-image: none !important;
+}
+.DialogButton:hover { background-color: rgba(255, 255, 255, 0.18) !important; }
+.DialogButton.Primary { background-color: rgba(124, 92, 255, 0.55) !important; }
+.contextMenuItem { border-radius: 8px !important; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18) !important; border-radius: 8px !important; }

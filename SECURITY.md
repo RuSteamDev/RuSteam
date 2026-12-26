@@ -30,11 +30,9 @@ Nothing is rewritten; the previous theme stays in effect. This stops a theme fro
 - Save paths come from PCGamingWiki and are not trusted: network (`\\host\share`) paths and paths that would select a whole profile, `Documents`, `AppData` or a drive are ignored.
 - "Series: ..." collections are changed or deleted only if RuSteam created them (their IDs are kept in `state.toml`).
 ## Updates
-- RuSteam checks GitHub Releases once per start (turn it off with `[updates] check = false` or the switch in the panel). It never downloads anything until you press **Update** in the notice.
-- **Upgrade-only:** a release is offered only if its version is strictly newer than the installed one. The same, older or pre-release versions are ignored, so a downgrade cannot be pushed through the updater. The comparison runs again right before the download.
-- Downloads follow at most five redirects and every hop must stay on `github.com` or `githubusercontent.com` over HTTPS.
-- Before the installer is started, its SHA-256 must match `SHA256SUMS.txt` from the same release, and Windows must report a valid Authenticode signature whose signer is the SignPath Foundation. Otherwise the file is deleted and nothing runs. Until releases are signed (see `docs/CODE_SIGNING.md`), the in-app **Update** button therefore refuses to install and the notice's release link is the way to update.
-- The installer then asks again before it replaces anything.
+- RuSteam checks GitHub Releases once per start (turn it off with `[updates] check = false` or the switch in the panel). It never downloads or runs an update itself: releases are unsigned (see `docs/CODE_SIGNING.md`), so **Update** only opens the release page in your browser.
+- **Upgrade-only:** a release is offered only if its version is strictly newer than the installed one. The same, older or pre-release versions are ignored.
+- The release page and comparison links are built by RuSteam from the version numbers, not taken from the page or GitHub's answer.
 
 ## Known limitations
 

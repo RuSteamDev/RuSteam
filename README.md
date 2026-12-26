@@ -277,7 +277,10 @@ hue = 186.0
 sat = 1.00
 ```
 
-Bundled themes: `amoled-black`, `midnight-purple`, `neon`, Old VGUI (`army-green-2004`), Classic (`dark-grey-2010`), Classic Blue (`blue-black-2013`), `glass-dusk`, `adwaita`, `steam-enhanced`, `red-black`, `forest-green`, `sunset`, `arctic-teal`, `crimson-dusk`, `desert-sand` and the CSS example `example-hue-shift`.
+The look is picked in two independent parts, so any interface works with any color theme (`[theme] interface` and `[theme] active`).
+
+- **Interfaces:** `adwaita`, `steam-2013`, `vgui-2004`, and for high-end PCs `glass` and `modern`. All but Adwaita need the in-Steam UI (`[ui] enabled = true`). A custom one sets `kind = "interface"` in its `theme.toml`.
+- **Color themes:** `amoled-black`, `midnight-purple`, `neon`, Old VGUI (`army-green-2004`), Classic (`dark-grey-2010`), Classic Blue (`blue-black-2013`), `glass-dusk`, `steam-enhanced`, `red-black`, `forest-green`, `sunset`, `arctic-teal`, `crimson-dusk` and `desert-sand`.
 Select one under **Steam → RuSteam → Themes & Custom CSS**. Your own themes go in `themes\<name>\` next to `config.toml` (`%APPDATA%\rusteam\RuSteam\config\themes` for the installed version):
 
 ```text

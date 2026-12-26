@@ -15,7 +15,7 @@ use tracing::{info, warn};
 use crate::config::{CompatConfig, CompatMode};
 
 /// Steam client builds RuSteam has been tested against.
-pub const TESTED_BUILDS: &[u64] = &[1794536281, 1797451042];
+pub const TESTED_BUILDS: &[u64] = &[1794536281, 1797451042, 1797911173];
 
 /// How often the version is re-read (Steam may update and restart).
 pub const RECHECK_INTERVAL: Duration = Duration::from_secs(10);
