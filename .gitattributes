@@ -4,3 +4,4 @@
 *.zip binary
 *.png binary
 *.ico binary
+*.css linguist-vendored
