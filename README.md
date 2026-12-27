@@ -8,7 +8,7 @@
 
 No Electron · No bundled Chromium · Never touches game processes · 100% free and ad-free
 
-![Version](https://img.shields.io/github/v/release/RuSteamDev/RuSteam?label=version&color=orange)
+![Version](https://badgen.net/github/tag/RuSteamDev/RuSteam?label=version&color=orange)
 ![Rust](https://img.shields.io/badge/rust-1.88%2B-dea584?logo=rust)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
 ![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)
