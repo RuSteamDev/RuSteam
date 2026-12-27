@@ -8,7 +8,7 @@
 
 No Electron · No bundled Chromium · Never touches game processes · 100% free and ad-free
 
-![Status](https://img.shields.io/badge/status-v0.1%20pre--alpha-orange)
+![Version](https://img.shields.io/github/v/release/RuSteamDev/RuSteam?label=version&color=orange)
 ![Rust](https://img.shields.io/badge/rust-1.88%2B-dea584?logo=rust)
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6)
 ![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)
@@ -16,7 +16,7 @@ No Electron · No bundled Chromium · Never touches game processes · 100% free 
 </div>
 
 > [!WARNING]
-> RuSteam is **early software** (v0.1 pre-alpha) and is **not affiliated with, endorsed by, or supported by Valve**.
+> RuSteam is **early software** and is **not affiliated with, endorsed by, or supported by Valve**.
 > It uses Steam's built-in developer debug port, which Valve could change at any time. While that port is open, any
 > program on your computer can control the Steam interface (see [Security](#security)). Try it on a spare Steam
 > account first.
