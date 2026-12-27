@@ -442,30 +442,40 @@
     const seriesMsg = h('div', { class: 'rs-note' }, t('sr_note'));
     const findBtn = h('button', { class: 'rs-btn' }, t('sr_find'));
     const removeSeriesBtn = h('button', { class: 'rs-btn' }, t('sr_remove'));
-    findBtn.addEventListener('click', async () => {
-      findBtn.disabled = true; seriesMsg.textContent = t('sr_scanning');
-      try {
-        const r = await call('series_preview');
-        if (!r.groups.length) { seriesOut.replaceChildren(); seriesMsg.textContent = t('sr_none', { games: r.games }); findBtn.disabled = false; return; }
-        const boxes = r.groups.map((g) => {
-          const cb = h('input', { type: 'checkbox', checked: true, value: g.name });
-          return [cb, h('label', { class: 'rs-radio' }, cb, t('sr_group', { name: g.name, n: g.apps.length, titles: g.titles.join(', ') }))];
-        });
-        const applyBtn = h('button', { class: 'rs-btn' }, t('sr_apply'));
-        applyBtn.addEventListener('click', async () => {
-          applyBtn.disabled = true;
-          try {
-            const names = boxes.filter(([cb]) => cb.checked).map(([cb]) => cb.value);
-            const res = await call('series_apply', { names });
-            seriesMsg.textContent = t('sr_applied', { n: res.collections });
-          } catch (e) { showError(e); }
-          applyBtn.disabled = false;
-        });
-        seriesOut.replaceChildren(...boxes.map(([, el]) => el), h('div', { style: 'margin-top:8px' }, applyBtn));
-        seriesMsg.textContent = t('sr_found', { games: r.games, n: r.groups.length });
-      } catch (e) { showError(e); seriesMsg.textContent = ''; }
-      findBtn.disabled = false;
-    });
+    const drawResult = (r) => {
+      if (!r.groups.length) { seriesOut.replaceChildren(); seriesMsg.textContent = t('sr_none', { games: r.games }); return; }
+      const boxes = r.groups.map((g) => {
+        const cb = h('input', { type: 'checkbox', checked: true, value: g.name });
+        return [cb, h('label', { class: 'rs-radio' }, cb, t('sr_group', { name: g.name, n: g.apps.length, titles: g.titles.join(', ') }))];
+      });
+      const applyBtn = h('button', { class: 'rs-btn' }, t('sr_apply'));
+      applyBtn.addEventListener('click', async () => {
+        applyBtn.disabled = true;
+        try {
+          const names = boxes.filter(([cb]) => cb.checked).map(([cb]) => cb.value);
+          const res = await call('series_apply', { names });
+          seriesMsg.textContent = t('sr_applied', { n: res.collections });
+        } catch (e) { showError(e); }
+        applyBtn.disabled = false;
+      });
+      seriesOut.replaceChildren(...boxes.map(([, el]) => el), h('div', { style: 'margin-top:8px' }, applyBtn));
+      seriesMsg.textContent = t('sr_found', { games: r.games, n: r.groups.length });
+    };
+    seriesDraw = () => {
+      findBtn.disabled = !!(scan && scan.running);
+      if (!scan) return;
+      if (scan.running) {
+        seriesMsg.textContent = t('sr_scanning') + (scan.total ? ' ' + scan.done + ' / ' + scan.total : '');
+        seriesOut.replaceChildren(h('progress', scan.total ? { max: scan.total, value: scan.done, style: 'width:100%' } : { style: 'width:100%' }));
+      } else if (scan.result) {
+        drawResult(scan.result);
+      } else {
+        seriesOut.replaceChildren();
+        seriesMsg.textContent = '';
+      }
+    };
+    findBtn.addEventListener('click', runScan);
+    seriesDraw();
     removeSeriesBtn.addEventListener('click', async () => {
       removeSeriesBtn.disabled = true;
       try { const res = await call('series_remove'); seriesMsg.textContent = t('sr_removed', { n: res.removed }); seriesOut.replaceChildren(); }
@@ -568,6 +578,32 @@
     } catch (e) {
       if (panel) panel.replaceChildren(h('div', { class: 'rs-wrap' }, h('div', { class: 'rs-err' }, t('load_failed', { error: e.message }))));
     }
+  };
+
+  /* The series scan outlives the panel, so reopening it shows the running scan instead of starting another. */
+  let scan = null;
+  let seriesDraw = null;
+  const runScan = async () => {
+    if (scan && scan.running) return;
+    const own = scan = { running: true, done: 0, total: 0, result: null };
+    seriesDraw();
+    try {
+      await call('series_scan');
+      let since = Date.now();
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 500));
+        if (destroyed) return;
+        const r = await call('series_progress');
+        if (r.finished) { own.result = r; break; }
+        if (r.done !== own.done) since = Date.now();
+        else if (Date.now() - since > 60000) throw new Error(t('err_series_lost'));
+        own.done = r.done;
+        own.total = r.total;
+        seriesDraw();
+      }
+    } catch (e) { showError(e); }
+    own.running = false;
+    seriesDraw();
   };
 
   /* ---- One-time callout under the top-left Steam menu; dismissed or used once, then never shown again. ---- */
