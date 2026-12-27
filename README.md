@@ -93,7 +93,7 @@ The settings panel opens in its own Steam window from **Steam → RuSteam**, wit
 
 ![RuSteam settings panel](docs/img/panel-sidebar.png)
 
-The **Game tools** button on every game page (and the **RuSteam: game tools** entry in a game's right-click menu) opens technical info from PCGamingWiki, saves, update freezing and artwork. Freezing is refused for games with anti-cheat (AC Safe Mode):
+**Game tools** (the **RuSteam: game tools** entry in a game's right-click menu, or `Alt+G` on a game or store page) opens technical info from PCGamingWiki, saves, update freezing and artwork. Freezing is refused for games with anti-cheat (AC Safe Mode):
 
 | Technical info | Updates (anti-cheat game) |
 | :-: | :-: |
@@ -171,7 +171,7 @@ Artwork you applied through Steam's own artwork feature is stored by Steam; rese
 
 **Settings panel.** Click **Steam → RuSteam** (top-left menu); it opens in its own window, above any Steam page. Cards: *Language*, *Status*, *Performance*, *Memory*, *Downloads*, *Library series*, *Steam launch (experimental)* and *Themes*. Changes apply immediately and are saved to `config.toml`.
 
-**Game Tools.** Open any game in your library (or its store page). A **"RuSteam: game tools"** button appears in the bottom-right corner; the same entry is in the game's right-click menu in the library:
+**Game Tools.** Right-click a game in your library and pick **RuSteam: game tools**, or press `Alt+G` on a game's library or store page:
 
 | Tab | What it does |
 | :-- | :-- |

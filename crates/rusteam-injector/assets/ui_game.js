@@ -3,9 +3,6 @@
      helpers h, call, fmtMB, t, open and the dictionary from i18n.js.
      Note: no line comments (double slash) are used; the script must be embeddable on a single line. */
   const GAME_CSS = `
-  #rusteam-gamebtn { position: fixed; right: 18px; bottom: 54px; z-index: 2147482000; display: none;
-    background: linear-gradient(90deg, #06bfff, #2d73ff); color: #fff; border: 0; border-radius: 2px; padding: 8px 14px;
-    font-size: 13px; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.5); font-family: inherit; }
   #rusteam-modal { position: fixed; inset: 0; z-index: 2147483500; background: rgba(0,0,0,.66); display: flex;
     align-items: center; justify-content: center; font-family: "Motiva Sans", Arial, sans-serif; font-size: 14px; color: #c7d5e0; }
   #rusteam-modal * { box-sizing: border-box; }
@@ -46,7 +43,6 @@
   const SUPPORT_CLASS = { yes: 'rs-yes', no: 'rs-no', hackable: 'rs-mid', limited: 'rs-mid', always_on: 'rs-na', not_applicable: 'rs-na', unknown: 'rs-na' };
   const KIND_KEYS = [['portrait', 'k_portrait'], ['landscape', 'k_landscape'], ['hero', 'k_hero'], ['logo', 'k_logo']];
 
-  let gameBtn = null;
   let gameTimer = null;
   let gameTickBusy = false;
   let currentApp = null;
@@ -66,24 +62,17 @@
       currentApp = null;
     }
     gameTickBusy = false;
-    /* Adwaita offers Game tools in the right-click menu only. Checked here because seeded theme copies are never updated. */
-    const adwaita = !!getComputedStyle(document.documentElement).getPropertyValue('--adw-window-bg');
-    if (gameBtn) gameBtn.style.display = currentApp && !open && !modal && !adwaita ? 'block' : 'none';
   }
 
   function startGameTools() {
-    gameBtn = h('button', { id: 'rusteam-gamebtn' }, t('gt_button'));
-    gameBtn.addEventListener('click', () => { if (currentApp) openGameModal(currentApp); });
-    (document.body || document.documentElement).append(gameBtn);
     gameTimer = setInterval(gameTick, 1000);
     gameTick();
   }
 
   function stopGameTools() {
     if (gameTimer) { clearInterval(gameTimer); gameTimer = null; }
-    if (gameBtn) { gameBtn.remove(); gameBtn = null; }
     closeModal();
-    document.querySelectorAll('#rusteam-gamebtn, #rusteam-modal, .rs-ctx').forEach((e) => e.remove());
+    document.querySelectorAll('#rusteam-modal, .rs-ctx').forEach((e) => e.remove());
   }
 
   /* Steam draws the library right-click menu in this window. The game id comes from the React data behind a
@@ -122,12 +111,8 @@
     }
   }
 
-  /* Called after the language changed or was loaded: relabel the button and re-render an open window. */
+  /* Called after the language changed or was loaded: re-render an open window. */
   function refreshGameToolsLanguage() {
-    if (gameBtn) {
-      gameBtn.textContent = t('gt_button');
-      gameBtn.title = shortcuts && parseCombo(shortcuts.game_tools) ? shortcuts.game_tools : '';
-    }
     if (modal && modalApp) openGameModal(modalApp);
   }
 
