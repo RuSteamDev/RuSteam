@@ -113,8 +113,11 @@ mod tests {
         let text =
             r"C:\Users\Ali Veli\a c:/users/ali veli/b KEY123 76561198000000001 userdata\123456\x";
         let out = redact(text, Some(r"C:\Users\Ali Veli"), &["KEY123"]);
-        for secret in ["Veli", "veli", "KEY123", "76561198000000001", "123456"] {
-            assert!(!out.contains(secret), "{secret} leaked: {out}");
+        for (i, secret) in ["Veli", "veli", "KEY123", "76561198000000001", "123456"]
+            .iter()
+            .enumerate()
+        {
+            assert!(!out.contains(secret), "value number {i} leaked");
         }
     }
 
