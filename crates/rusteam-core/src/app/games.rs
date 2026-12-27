@@ -127,6 +127,8 @@ impl App {
         let steam = self.steam.clone();
         let key = self.config().sgdb.api_key.clone().unwrap_or_default();
         let text = blocking(move || {
+            let account = restart::active_user_id().map(|id| id.to_string());
+            let account = account.unwrap_or_default();
             let log = std::fs::read(log_path).unwrap_or_default();
             let log = String::from_utf8_lossy(&log);
             let report = diagnostics::report(
@@ -136,7 +138,7 @@ impl App {
                 &diagnostics::recent_problems(&log, 20),
             );
             let profile = std::env::var("USERPROFILE").ok();
-            diagnostics::redact(&report, profile.as_deref(), &[&key])
+            diagnostics::redact(&report, profile.as_deref(), &[&key, &account])
         })
         .await?;
         Ok(json!({ "text": text }))

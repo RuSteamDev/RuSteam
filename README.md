@@ -188,7 +188,7 @@ Artwork search needs a **free** SteamGridDB API key. Every user uses their own k
 
 1. Create a free account at [steamgriddb.com](https://www.steamgriddb.com/) and sign in.
 2. Open [Preferences → API](https://www.steamgriddb.com/profile/preferences/api) and click **Generate API key**.
-3. In Steam, open a game, click **RuSteam: game tools → Artwork**, paste the key and click **Save**. RuSteam checks the key before storing it.
+3. In Steam, right-click a game, pick **RuSteam: game tools** (or press `Alt+G`), open **Artwork**, paste the key and click **Save**. RuSteam checks the key before storing it.
 4. Pick a category (portrait cover, landscape cover, hero, logo), click an image, and it is downloaded, converted to PNG and applied. No Steam restart is needed. **Reset to default** reverts it.
 
 Your key stays on your computer in `config.toml` (`[sgdb] api_key`). It is **never sent to the Steam page**: RuSteam's Rust service does all the searching and downloading, only from `https://*.steamgriddb.com`. To replace the key use **Change API key**. Never commit or share your `config.toml`.

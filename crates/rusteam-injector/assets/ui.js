@@ -466,12 +466,12 @@
       if (!scan) return;
       if (scan.running) {
         seriesMsg.textContent = t('sr_scanning') + (scan.total ? ' ' + scan.done + ' / ' + scan.total : '');
-        seriesOut.replaceChildren(h('progress', scan.total ? { max: scan.total, value: scan.done, style: 'width:100%' } : { style: 'width:100%' }));
+        seriesOut.replaceChildren(h('progress', { 'aria-label': t('sr_scanning'), style: 'width:100%', ...(scan.total ? { max: scan.total, value: scan.done } : {}) }));
       } else if (scan.result) {
         drawResult(scan.result);
       } else {
         seriesOut.replaceChildren();
-        seriesMsg.textContent = '';
+        seriesMsg.textContent = scan.error;
       }
     };
     findBtn.addEventListener('click', runScan);
@@ -601,15 +601,18 @@
   let seriesDraw = null;
   const runScan = async () => {
     if (scan && scan.running) return;
-    const own = scan = { running: true, done: 0, total: 0, result: null };
+    const own = scan = { running: true, done: 0, total: 0, result: null, error: '' };
     seriesDraw();
     try {
       await call('series_scan');
       let since = Date.now();
+      let failures = 0;
       for (;;) {
         await new Promise((r) => setTimeout(r, 500));
         if (destroyed) return;
-        const r = await call('series_progress');
+        let r;
+        try { r = await call('series_progress'); failures = 0; }
+        catch (e) { if (++failures < 5) continue; throw e; }
         if (r.finished) { own.result = r; break; }
         if (r.done !== own.done) since = Date.now();
         else if (Date.now() - since > 60000) throw new Error(t('err_series_lost'));
@@ -617,7 +620,7 @@
         own.total = r.total;
         seriesDraw();
       }
-    } catch (e) { showError(e); }
+    } catch (e) { own.error = e.message; }
     own.running = false;
     seriesDraw();
   };

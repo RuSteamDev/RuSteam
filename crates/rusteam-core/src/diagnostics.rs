@@ -12,12 +12,22 @@ pub fn redact(text: &str, profile: Option<&str>, secrets: &[&str]) -> String {
             out = replace_ignoring_case(&out, &profile.replace('\\', separator), "%USERPROFILE%");
         }
     }
+    let user = profile.and_then(|p| p.rsplit(['\\', '/']).next());
+    if let Some(user) = user.filter(|u| !u.is_empty()) {
+        // Outside the profile too, such as `D:\Backups\<name>`.
+        for separator in ["\\", "/"] {
+            let with = format!("{separator}{HIDDEN}");
+            out = replace_ignoring_case(&out, &format!("{separator}{user}"), &with);
+        }
+    }
+    out = redact_titles(&out);
     for secret in secrets.iter().filter(|s| !s.is_empty()) {
         out = out.replace(secret, HIDDEN);
     }
     redact_ids(&out)
 }
 
+/// A match must end the word: the folder Al is not part of Alice.
 fn replace_ignoring_case(text: &str, needle: &str, with: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -27,7 +37,7 @@ fn replace_ignoring_case(text: &str, needle: &str, with: &str) -> String {
             have.next()
                 .is_some_and(|h| h.to_lowercase().eq(n.to_lowercase()))
         });
-        if matches {
+        if matches && !have.as_str().starts_with(char::is_alphanumeric) {
             out.push_str(with);
             rest = have.as_str();
         } else {
@@ -36,6 +46,21 @@ fn replace_ignoring_case(text: &str, needle: &str, with: &str) -> String {
         }
     }
     out
+}
+
+/// Window titles (`target=...` in the log) can name the user or a friend.
+fn redact_titles(text: &str) -> String {
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| match line.split_once("target=") {
+            Some((head, tail)) => {
+                let rest = tail.rfind(" error=").map_or("", |i| &tail[i..]);
+                format!("{head}target={HIDDEN}{rest}")
+            }
+            None => line.to_string(),
+        })
+        .collect();
+    lines.join("\n")
 }
 
 fn redact_ids(text: &str) -> String {
@@ -98,6 +123,22 @@ mod tests {
         let text = r"C:\Users\Şenin\x C:\\Users\\Şenin\\y c:\users\şenin\z";
         let out = redact(text, Some(r"C:\Users\Şenin"), &[""]);
         assert!(!out.to_lowercase().contains("şenin"), "{out}");
+    }
+
+    #[test]
+    fn the_user_name_is_redacted_outside_the_profile_folder() {
+        let text = r#"D:\Backups\Ali Veli\570 E:/saves/ali veli "F:\Ali Veli" C:\Games\Ali Velix"#;
+        let out = redact(text, Some(r"C:\Users\Ali Veli"), &[]);
+        assert_eq!(out.to_lowercase().matches("ali veli").count(), 1, "{out}");
+        assert!(out.contains(r"C:\Games\Ali Velix"), "{out}");
+    }
+
+    #[test]
+    fn window_titles_are_removed() {
+        let text = "t  WARN could not update CSS target=Steam Community :: Bob error=timed out\nt  WARN x target=Bob a=b";
+        let out = redact(text, None, &[]);
+        assert!(!out.contains("Bob"), "{out}");
+        assert!(out.contains("error=timed out"), "{out}");
     }
 
     #[test]

@@ -202,6 +202,7 @@ const SCAN_START_JS: &str = "(() => { \
     const out = []; \
     const batch = 8; \
     for (let i = 0; i < games.length; i += batch) { \
+      if (window.__rusteamSeries !== state) return; \
       await Promise.all(games.slice(i, i + batch).map(async (a) => { \
         let franchises = []; \
         try { \
@@ -210,7 +211,7 @@ const SCAN_START_JS: &str = "(() => { \
           const f = d && d.associationData && d.associationData.rgFranchises; \
           if (Array.isArray(f)) franchises = f.map((x) => x.strName).filter(Boolean); \
         } catch (e) { franchises = []; } \
-        out.push({ id: a.appid, name: a.display_name, franchises }); \
+        out.push({ id: a.appid, name: a.display_name || '', franchises }); \
         state.done++; \
       })); \
     } \
@@ -245,7 +246,10 @@ pub fn parse_scan(raw: &serde_json::Value) -> Result<Scan, String> {
         error: Option<String>,
     }
     let text = raw.as_str().ok_or("series_lost")?;
-    let state: State = serde_json::from_str(text).map_err(|_| "series_failed")?;
+    let state: State = serde_json::from_str(text).map_err(|error| {
+        tracing::warn!(%error, "series scan returned unexpected data");
+        "series_failed"
+    })?;
     if let Some(error) = state.error {
         tracing::warn!(%error, "series scan failed");
         return Err("series_failed".to_string());
@@ -434,6 +438,13 @@ mod tests {
             parse_scan(&serde_json::Value::Null),
             Err("series_lost".to_string())
         );
+    }
+
+    #[test]
+    fn a_replaced_scan_stops_and_unnamed_games_do_not_break_it() {
+        let script = scan_start_script();
+        assert!(script.contains("if (window.__rusteamSeries !== state) return;"));
+        assert!(script.contains("name: a.display_name || ''"));
     }
 
     #[test]

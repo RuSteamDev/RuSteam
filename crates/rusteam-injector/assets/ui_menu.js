@@ -37,7 +37,7 @@
   /* Steam's menu has no keyboard navigation of its own, so the arrows are handled here for every entry. */
   const style = document.createElement('style');
   style.textContent = '#popup_target [role="menuitem"]:focus { background: #dcdedf !important; color: #171d25 !important; outline: none; }';
-  document.head.append(style);
+  (document.head || document.documentElement).append(style);
 
   const onKey = (e) => {
     const items = [...document.querySelectorAll('#popup_target [role="menuitem"]')];
