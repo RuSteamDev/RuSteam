@@ -399,6 +399,13 @@ mod tests {
     }
 
     #[test]
+    fn the_steam_menu_can_be_used_with_the_keyboard() {
+        for part in ["keydown", "ArrowDown", "ArrowUp", "Enter", "tabindex"] {
+            assert!(UI_MENU.contains(part), "{part} missing");
+        }
+    }
+
+    #[test]
     fn ui_script_is_safe_to_embed_inline() {
         // The script must be embeddable on a single line: end-of-line comments (double slash) are not allowed.
         for (n, line) in UI_MOUNT.lines().enumerate() {
