@@ -7,6 +7,7 @@ pub mod autostart;
 pub mod cleanup;
 pub mod compat;
 pub mod config;
+pub mod crash;
 pub mod daemon;
 pub mod diagnostics;
 pub mod downloads;
