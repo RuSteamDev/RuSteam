@@ -527,9 +527,25 @@
       btn.addEventListener('click', () => call('open_feedback', { kind }).catch(showError));
       return btn;
     };
+    const diagMsg = h('div', { class: 'rs-note', role: 'status' });
+    const diagBtn = h('button', { class: 'rs-btn', type: 'button' }, t('diag_copy'));
+    diagBtn.addEventListener('click', async () => {
+      try {
+        const { text } = await call('diagnostics');
+        const doc = diagBtn.ownerDocument;
+        const box = doc.createElement('textarea');
+        box.value = text;
+        box.style.cssText = 'position:fixed;opacity:0';
+        doc.body.append(box);
+        box.select();
+        const copied = doc.execCommand('copy');
+        box.remove();
+        diagMsg.textContent = t(copied ? 'diag_copied' : 'diag_failed');
+      } catch (e) { showError(e); }
+    });
     const feedbackCard = section(t('card_feedback'),
       h('div', { class: 'rs-desc' }, t('fb_desc')),
-      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, feedbackButton('bug', 'fb_bug'), feedbackButton('feature', 'fb_feature')));
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, feedbackButton('bug', 'fb_bug'), feedbackButton('feature', 'fb_feature'), diagBtn), diagMsg);
 
     const updatesCard = section(t('card_updates'),
       toggleRow(t('upd_opt'), t('upd_opt_desc'), 'update_check', settings.update_check));

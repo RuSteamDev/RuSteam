@@ -8,6 +8,7 @@ pub mod cleanup;
 pub mod compat;
 pub mod config;
 pub mod daemon;
+pub mod diagnostics;
 pub mod downloads;
 pub mod error;
 pub mod feedback;
