@@ -107,7 +107,8 @@ impl App {
             }
             "freeze_app" => self.freeze_app(&args).await,
             "unfreeze_app" => self.unfreeze_app(&args).await,
-            "series_preview" => self.series_preview().await,
+            "series_scan" => self.series_scan().await,
+            "series_progress" => self.series_progress().await,
             "series_apply" => self.series_apply(&args).await,
             "series_remove" => self.series_remove().await,
             other => Err(format!("unknown command: {other}")),
@@ -213,20 +214,33 @@ impl App {
         freezer::enforce(&self.steam, &self.frozen_apps())
     }
 
-    async fn series_preview(&self) -> Reply {
-        let raw = eval_in_steam_ui(self.port, series::collect_script())
+    async fn series_scan(&self) -> Reply {
+        eval_in_steam_ui(self.port, series::scan_start_script())
             .await
             .map_err(|e| e.to_string())?;
-        let games: Vec<series::Game> =
-            serde_json::from_str(raw.as_str().ok_or("unexpected response")?)
-                .map_err(|e| e.to_string())?;
+        Ok(json!({ "started": true }))
+    }
+
+    async fn series_progress(&self) -> Reply {
+        let raw = eval_in_steam_ui(self.port, series::scan_poll_script())
+            .await
+            .map_err(|e| e.to_string())?;
+        let games = match series::parse_scan(&raw)? {
+            series::Scan::Running { done, total } => {
+                return Ok(json!({ "done": done, "total": total, "finished": false }))
+            }
+            series::Scan::Done(games) => games,
+        };
         let groups = series::group(&games, 2);
         *self
             .library
             .last_groups
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = groups.clone();
-        Ok(json!({ "games": games.len(), "groups": groups }))
+        Ok(json!({
+            "done": games.len(), "total": games.len(), "finished": true,
+            "games": games.len(), "groups": groups
+        }))
     }
 
     async fn series_apply(&self, args: &Value) -> Reply {

@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use rusteam_core::setup::{self, Outcome, SystemHost};
-use rusteam_core::{daemon, logging, platform, steam, Config, State};
+use rusteam_core::{crash, daemon, logging, platform, steam, Config, State};
 
 const LOG_FILE: &str = "rusteam.log";
 
@@ -51,6 +51,10 @@ fn run() -> i32 {
     if let Err(e) = logging::init_file(&log_path, &config.general.log_level) {
         return fatal(&format!("Could not open the log file.\n\n{e}"));
     }
+    crash::install(
+        log_path.clone(),
+        config.ui.language_or_default().to_string(),
+    );
 
     let steam = match steam::detect(config.general.steam_path.as_deref()) {
         Ok(steam) => steam,

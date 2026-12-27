@@ -93,7 +93,7 @@ The settings panel opens in its own Steam window from **Steam → RuSteam**, wit
 
 ![RuSteam settings panel](docs/img/panel-sidebar.png)
 
-The **Game tools** button on every game page (and the **RuSteam: game tools** entry in a game's right-click menu) opens technical info from PCGamingWiki, saves, update freezing and artwork. Freezing is refused for games with anti-cheat (AC Safe Mode):
+**Game tools** (the **RuSteam: game tools** entry in a game's right-click menu, or `Alt+G` on a game or store page) opens technical info from PCGamingWiki, saves, update freezing and artwork. Freezing is refused for games with anti-cheat (AC Safe Mode):
 
 | Technical info | Updates (anti-cheat game) |
 | :-: | :-: |
@@ -171,7 +171,7 @@ Artwork you applied through Steam's own artwork feature is stored by Steam; rese
 
 **Settings panel.** Click **Steam → RuSteam** (top-left menu); it opens in its own window, above any Steam page. Cards: *Language*, *Status*, *Performance*, *Memory*, *Downloads*, *Library series*, *Steam launch (experimental)* and *Themes*. Changes apply immediately and are saved to `config.toml`.
 
-**Game Tools.** Open any game in your library (or its store page). A **"RuSteam: game tools"** button appears in the bottom-right corner; the same entry is in the game's right-click menu in the library:
+**Game Tools.** Right-click a game in your library and pick **RuSteam: game tools**, or press `Alt+G` on a game's library or store page:
 
 | Tab | What it does |
 | :-- | :-- |
@@ -188,7 +188,7 @@ Artwork search needs a **free** SteamGridDB API key. Every user uses their own k
 
 1. Create a free account at [steamgriddb.com](https://www.steamgriddb.com/) and sign in.
 2. Open [Preferences → API](https://www.steamgriddb.com/profile/preferences/api) and click **Generate API key**.
-3. In Steam, open a game, click **RuSteam: game tools → Artwork**, paste the key and click **Save**. RuSteam checks the key before storing it.
+3. In Steam, right-click a game, pick **RuSteam: game tools** (or press `Alt+G`), open **Artwork**, paste the key and click **Save**. RuSteam checks the key before storing it.
 4. Pick a category (portrait cover, landscape cover, hero, logo), click an image, and it is downloaded, converted to PNG and applied. No Steam restart is needed. **Reset to default** reverts it.
 
 Your key stays on your computer in `config.toml` (`[sgdb] api_key`). It is **never sent to the Steam page**: RuSteam's Rust service does all the searching and downloading, only from `https://*.steamgriddb.com`. To replace the key use **Change API key**. Never commit or share your `config.toml`.

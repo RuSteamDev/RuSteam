@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use super::App;
 use crate::anticheat::{self, AcStatus, StoreListing};
+use crate::diagnostics;
 use crate::pcgw::{self, GameInfo};
 use crate::saves::{self, Location, PathVars};
 use crate::sgdb;
@@ -116,8 +117,31 @@ impl App {
             "open_feedback" => open_feedback(&args, crate::platform::open_in_browser),
             "pick_folder" => pick_folder().await,
             "current_app" => self.current_app().await,
+            "diagnostics" => self.diagnostics().await,
             other => self.dispatch_library(other, args).await,
         }
+    }
+
+    async fn diagnostics(&self) -> Reply {
+        let log_path = self.config_path.with_file_name("rusteam.log");
+        let steam = self.steam.clone();
+        let key = self.config().sgdb.api_key.clone().unwrap_or_default();
+        let text = blocking(move || {
+            let account = restart::active_user_id().map(|id| id.to_string());
+            let account = account.unwrap_or_default();
+            let log = std::fs::read(log_path).unwrap_or_default();
+            let log = String::from_utf8_lossy(&log);
+            let report = diagnostics::report(
+                env!("CARGO_PKG_VERSION"),
+                &crate::feedback::os_version(),
+                steam.client_version().ok(),
+                &diagnostics::recent_problems(&log, 20),
+            );
+            let profile = std::env::var("USERPROFILE").ok();
+            diagnostics::redact(&report, profile.as_deref(), &[&key, &account])
+        })
+        .await?;
+        Ok(json!({ "text": text }))
     }
 
     /// The game page currently open in the main window (`null` elsewhere).

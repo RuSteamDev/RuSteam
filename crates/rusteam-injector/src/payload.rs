@@ -393,6 +393,19 @@ mod tests {
     }
 
     #[test]
+    fn there_is_no_floating_game_tools_button() {
+        assert!(!UI_GAME.contains("rusteam-gamebtn"));
+        assert!(!UI_MOUNT.contains("rusteam-gamebtn"));
+    }
+
+    #[test]
+    fn the_steam_menu_can_be_used_with_the_keyboard() {
+        for part in ["keydown", "ArrowDown", "ArrowUp", "Enter", "tabindex"] {
+            assert!(UI_MENU.contains(part), "{part} missing");
+        }
+    }
+
+    #[test]
     fn ui_script_is_safe_to_embed_inline() {
         // The script must be embeddable on a single line: end-of-line comments (double slash) are not allowed.
         for (n, line) in UI_MOUNT.lines().enumerate() {
@@ -437,6 +450,9 @@ mod tests {
             "toast_on:",
             "card_feedback:",
             "fb_desc:",
+            "diag_copy:",
+            "diag_copied:",
+            "diag_failed:",
             "card_updates:",
             "upd_title:",
             "upd_text:",

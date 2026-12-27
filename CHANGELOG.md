@@ -4,6 +4,20 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+### Added
+- A progress bar while scanning the library for series
+- **Copy diagnostics** in the panel's feedback card: RuSteam, Windows and Steam versions plus recent warnings and errors, with personal data removed
+- A message after RuSteam itself crashes, offering to open the log
+- Arrow keys and `Enter` work in Steam's top-left menu, including the **RuSteam** entry
+
+### Removed
+- The floating **RuSteam: game tools** button. Use the right-click menu in the library, or `Alt+G`
+
+### Fixed
+- Finding library series no longer fails with a timeout on larger libraries
+
 ## [0.1.6] - 2026-12-26
 
 ### Added

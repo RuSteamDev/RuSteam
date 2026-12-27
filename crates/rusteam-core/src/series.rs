@@ -191,27 +191,76 @@ pub fn collection_name(group_name: &str) -> String {
     format!("{PREFIX}{name}")
 }
 
-const COLLECT_JS: &str = "(async () => { \
+/// Starts the scan in Steam's JS context and returns at once: Steam is asked about every game, which
+/// takes minutes on a large library. A new scan gets its own state object, so an older one cannot
+/// write into it.
+const SCAN_START_JS: &str = "(() => { \
   const games = appStore.allApps.filter((a) => a.app_type === 1 && a.visible_in_game_list !== false); \
-  const out = []; \
-  const batch = 8; \
-  for (let i = 0; i < games.length; i += batch) { \
-    await Promise.all(games.slice(i, i + batch).map(async (a) => { \
-      let franchises = []; \
-      try { \
-        await Promise.race([appDetailsStore.RequestAssociationData(a.appid), new Promise((r) => setTimeout(r, 4000))]); \
-        const d = appDetailsStore.GetAppData(a.appid); \
-        const f = d && d.associationData && d.associationData.rgFranchises; \
-        if (Array.isArray(f)) franchises = f.map((x) => x.strName).filter(Boolean); \
-      } catch (e) { franchises = []; } \
-      out.push({ id: a.appid, name: a.display_name, franchises }); \
-    })); \
-  } \
-  return JSON.stringify(out); \
+  const state = { done: 0, total: games.length }; \
+  window.__rusteamSeries = state; \
+  (async () => { \
+    const out = []; \
+    const batch = 8; \
+    for (let i = 0; i < games.length; i += batch) { \
+      if (window.__rusteamSeries !== state) return; \
+      await Promise.all(games.slice(i, i + batch).map(async (a) => { \
+        let franchises = []; \
+        try { \
+          await Promise.race([appDetailsStore.RequestAssociationData(a.appid), new Promise((r) => setTimeout(r, 4000))]); \
+          const d = appDetailsStore.GetAppData(a.appid); \
+          const f = d && d.associationData && d.associationData.rgFranchises; \
+          if (Array.isArray(f)) franchises = f.map((x) => x.strName).filter(Boolean); \
+        } catch (e) { franchises = []; } \
+        out.push({ id: a.appid, name: a.display_name || '', franchises }); \
+        state.done++; \
+      })); \
+    } \
+    state.games = out; \
+  })().catch((e) => { state.error = String(e); }); \
+  return true; \
 })()";
 
-pub fn collect_script() -> &'static str {
-    COLLECT_JS
+const SCAN_POLL_JS: &str = "window.__rusteamSeries ? JSON.stringify(window.__rusteamSeries) : null";
+
+pub fn scan_start_script() -> &'static str {
+    SCAN_START_JS
+}
+
+pub fn scan_poll_script() -> &'static str {
+    SCAN_POLL_JS
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Scan {
+    Running { done: usize, total: usize },
+    Done(Vec<Game>),
+}
+
+/// Reads the poll result. No state means Steam reloaded its UI and the scan is gone.
+pub fn parse_scan(raw: &serde_json::Value) -> Result<Scan, String> {
+    #[derive(Deserialize)]
+    struct State {
+        done: usize,
+        total: usize,
+        games: Option<Vec<Game>>,
+        error: Option<String>,
+    }
+    let text = raw.as_str().ok_or("series_lost")?;
+    let state: State = serde_json::from_str(text).map_err(|error| {
+        tracing::warn!(%error, "series scan returned unexpected data");
+        "series_failed"
+    })?;
+    if let Some(error) = state.error {
+        tracing::warn!(%error, "series scan failed");
+        return Err("series_failed".to_string());
+    }
+    Ok(match state.games {
+        Some(games) => Scan::Done(games),
+        None => Scan::Running {
+            done: state.done,
+            total: state.total,
+        },
+    })
 }
 
 /// Saves the selected groups as Steam collections. Only collections in `owned` (made by RuSteam
@@ -372,6 +421,30 @@ mod tests {
         .unwrap();
         let groups = group(&games, 2);
         assert_eq!(groups[0].apps.len(), 2);
+    }
+
+    #[test]
+    fn scan_state_is_parsed() {
+        let running = serde_json::json!(r#"{"done":8,"total":20}"#);
+        assert_eq!(
+            parse_scan(&running),
+            Ok(Scan::Running { done: 8, total: 20 })
+        );
+        let done = serde_json::json!(r#"{"done":1,"total":1,"games":[{"id":1,"name":"A"}]}"#);
+        assert!(matches!(parse_scan(&done), Ok(Scan::Done(g)) if g.len() == 1));
+        let failed = serde_json::json!(r#"{"done":0,"total":1,"error":"boom"}"#);
+        assert_eq!(parse_scan(&failed), Err("series_failed".to_string()));
+        assert_eq!(
+            parse_scan(&serde_json::Value::Null),
+            Err("series_lost".to_string())
+        );
+    }
+
+    #[test]
+    fn a_replaced_scan_stops_and_unnamed_games_do_not_break_it() {
+        let script = scan_start_script();
+        assert!(script.contains("if (window.__rusteamSeries !== state) return;"));
+        assert!(script.contains("name: a.display_name || ''"));
     }
 
     #[test]
