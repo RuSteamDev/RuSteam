@@ -1,7 +1,7 @@
 //! Upgrade-only update check.
 //!
-//! Rules: RuSteam never downloads or runs an update itself (releases are unsigned); it only opens the
-//! release page. Only a strictly newer, stable release is offered, and every link is built here from
+//! Rules: nothing is downloaded without a click; installing needs a signed release (see
+//! `crate::updater`), otherwise only the release page is opened. Only a strictly newer, stable release is offered, and every link is built here from
 //! parsed version numbers, never taken from the page or the API answer.
 
 use serde::{Deserialize, Serialize};

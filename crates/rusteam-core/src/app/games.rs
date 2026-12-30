@@ -118,7 +118,7 @@ impl App {
             "pick_folder" => pick_folder().await,
             "current_app" => self.current_app().await,
             "diagnostics" => self.diagnostics().await,
-            other => self.dispatch_library(other, args).await,
+            other => self.dispatch_extras(other, args).await,
         }
     }
 

@@ -27,6 +27,7 @@ use crate::theme::{self, Selection, ThemeContent};
 /// How long to wait after cleaning memory before measuring the result.
 const CLEAN_SETTLE: Duration = Duration::from_secs(2);
 
+mod extras;
 mod games;
 mod library;
 mod updates;
@@ -265,6 +266,7 @@ impl App {
             "disable_gpu_compositing": config.launch.disable_gpu_compositing,
             "language": config.ui.language_or_default(),
             "update_check": config.updates.check,
+            "hide_whats_new": config.ui.hide_whats_new,
             "shortcuts": if config.shortcuts.enabled { json!({
                 "panel": config.shortcuts.panel,
                 "potato_mode": config.shortcuts.potato_mode,
@@ -313,6 +315,7 @@ impl App {
                 "sleep_mode" => config.performance.sleep_mode = value,
                 "trim_when_hidden" => config.performance.trim_when_hidden = value,
                 "update_check" => config.updates.check = value,
+                "hide_whats_new" => config.ui.hide_whats_new = value,
                 other => return Err(format!("unknown setting: {other}")),
             }
             Ok(config.performance.clone())
@@ -327,7 +330,7 @@ impl App {
             .into_iter()
             .map(|entry| match entry.meta {
                 Ok(meta) => json!({
-                    "id": entry.id, "name": meta.name, "error": null,
+                    "id": entry.id, "name": meta.name, "error": null, "palette": meta.palette,
                     "interface": meta.kind == "interface", "high_end": meta.high_end,
                 }),
                 Err(e) => json!({ "id": entry.id, "name": "", "error": e.to_string() }),

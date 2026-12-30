@@ -30,7 +30,7 @@ Nothing is rewritten; the previous theme stays in effect. This stops a theme fro
 - Save paths come from PCGamingWiki and are not trusted: network (`\\host\share`) paths and paths that would select a whole profile, `Documents`, `AppData` or a drive are ignored.
 - "Series: ..." collections are changed or deleted only if RuSteam created them (their IDs are kept in `state.toml`).
 ## Updates
-- RuSteam checks GitHub Releases once per start (turn it off with `[updates] check = false` or the switch in the panel). It never downloads or runs an update itself: releases are unsigned (see `docs/CODE_SIGNING.md`), so **Update** only opens the release page in your browser.
+- RuSteam checks GitHub Releases once per start (turn it off with `[updates] check = false` or the switch in the panel). Nothing is downloaded until you click **Update**. In a build that contains the release public key, `update.exe` downloads the portable zip, checks its minisign (Ed25519) signature and the version named in the signed comment, installs only strictly newer releases and puts the old files back if replacing fails. In a build without the key, **Update** only opens the release page.
 - **Upgrade-only:** a release is offered only if its version is strictly newer than the installed one. The same, older or pre-release versions are ignored.
 - The release page and comparison links are built by RuSteam from the version numbers, not taken from the page or GitHub's answer.
 

@@ -5,7 +5,7 @@
   if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
   if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
   /* Remove leftovers (panel, style, and the tab of RuSteam 0.1.1 and older) from a previous RuSteam that exited abruptly. */
-  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-ac, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
   removeStale();
   const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
   const cleanups = [];
@@ -89,6 +89,20 @@
   #rusteam-toast { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 2147483600; background: #1b2838;
     color: #fff; border: 1px solid #1a9fff; border-radius: 4px; padding: 10px 16px; font: 14px "Motiva Sans", Arial, sans-serif;
     box-shadow: 0 4px 20px rgba(0,0,0,.7); }
+  html[data-rs-nonew] [data-rs-whatsnew] { display: none !important; }
+  #rusteam-panel .rs-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin: 6px 0; }
+  #rusteam-panel label.rs-tcard { position: relative; cursor: pointer; }
+  #rusteam-panel .rs-tcard input { position: absolute; opacity: 0; }
+  #rusteam-panel .rs-face { display: block; border: 2px solid #3d4450; border-radius: 4px; overflow: hidden; }
+  #rusteam-panel .rs-tcard input:checked + .rs-face { border-color: #1a9fff; box-shadow: 0 0 0 1px #1a9fff; }
+  #rusteam-panel .rs-tcard input:focus-visible + .rs-face { outline: 2px solid #fff; outline-offset: 2px; }
+  #rusteam-panel .rs-swatch { display: flex; align-items: flex-end; justify-content: space-between; height: 54px; padding: 8px; }
+  #rusteam-panel .rs-swatch i { display: block; width: 55%; height: 10px; border-radius: 2px; }
+  #rusteam-panel .rs-swatch b { display: block; width: 18px; height: 18px; border-radius: 50%; }
+  #rusteam-panel .rs-tname { display: block; padding: 6px 8px; font-size: 12px; color: #dcdedf; }
+  #rusteam-panel input.rs-combo { width: 130px; text-align: center; background: #0e141b; color: #dcdedf; border: 1px solid #3d4450; padding: 5px 7px; border-radius: 2px; }
+  #rusteam-ac { position: fixed; left: 150px; bottom: 12px; z-index: 2147482000; background: #1b2838;
+    color: #ffc82c; border: 1px solid #ffc82c; border-radius: 3px; padding: 3px 10px; font: 12px "Motiva Sans", Arial, sans-serif; pointer-events: none; }
   [data-rs-dim] { color: rgb(220, 222, 223) !important; }
   [data-rs-dim]::after { display: none !important; }
   `;
@@ -127,7 +141,7 @@
     ui.pending.set(id, { resolve, reject });
     setTimeout(() => {
       if (ui.pending.has(id)) { ui.pending.delete(id); reject(new Error(t('timeout'))); }
-    }, cmd === 'pick_folder' ? 600000 : 30000);
+    }, ['pick_folder', 'export_settings', 'import_settings', 'update_install'].includes(cmd) ? 600000 : 30000);
     window.rusteamBridge(JSON.stringify({ id, cmd, args: args === undefined ? null : args }));
   });
   const errorText = (msg) => {
@@ -153,6 +167,44 @@
   };
   const sleepClass = (s) => (s && (s.state === 'skipped_anticheat' || s.state === 'skipped_unknown') ? 'rs-warn' : s && s.state === 'active' ? 'rs-ok' : '');
   const fmtMB = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(2) + ' GB' : Math.round(mb) + ' MB');
+
+  /* A rough preview of what a palette does to Steam's dark blue base and its accent. */
+  const colors = (palette) => {
+    const s = (palette && palette.surface) || {};
+    const a = (palette && palette.accent) || {};
+    const light = (base) => Math.min(95, base * (s.light_scale ?? 1) + 100 * (s.light_offset ?? 0));
+    const surface = (base) => 'hsl(' + (s.hue ?? 213) + ',' + Math.round(100 * (s.sat ?? 0.3)) + '%,' + light(base) + '%)';
+    return { back: surface(14), bar: surface(30), accent: 'hsl(' + (a.hue ?? 204) + ',' + Math.round(100 * (a.sat ?? 0.85)) + '%,55%)' };
+  };
+
+  /* The "What's New" shelf is found by Steam's own translated title and the shelf component behind it,
+     so the same words elsewhere (a game page tab) are left alone. */
+  const markShelf = () => {
+    if (document.querySelector('[data-rs-whatsnew]')) return;
+    const steam = window.opener && window.opener.LocalizationManager;
+    const label = steam && steam.LocalizeString('#WhatsNew');
+    if (!label) return;
+    for (const leaf of document.querySelectorAll('.Panel div')) {
+      if (leaf.children.length || leaf.textContent !== label) continue;
+      const key = Object.keys(leaf).find((k) => k.startsWith('__reactFiber'));
+      let shelf = false;
+      for (let fiber = key && leaf[key], depth = 0; fiber && depth < 10 && !shelf; depth++, fiber = fiber.return) {
+        const props = fiber.memoizedProps;
+        shelf = !!props && props.name === label && 'bShowCloseButton' in props;
+      }
+      if (!shelf) continue;
+      let box = leaf.closest('.Panel');
+      while (box.parentElement && box.parentElement !== document.body && box.parentElement.children.length === 1) box = box.parentElement;
+      box.setAttribute('data-rs-whatsnew', '');
+      return;
+    }
+  };
+  let shelfTimer = null;
+  const hideWhatsNew = (on) => {
+    document.documentElement.toggleAttribute('data-rs-nonew', !!on);
+    if (on && !shelfTimer) { shelfTimer = setInterval(markShelf, 1000); markShelf(); }
+    else if (!on && shelfTimer) { clearInterval(shelfTimer); shelfTimer = null; }
+  };
 
   /* ---- Find Steam's top navigation row; the panel opens right below it ---- */
   /* A navigation item is a chain of single-child wrappers around the leaf that holds the text. */
@@ -321,8 +373,31 @@
       const s = await call('settings');
       setLangLocal(s.language);
       shortcuts = s.shortcuts;
+      hideWhatsNew(s.hide_whats_new);
       langLoaded = true;
     } catch (e) { /* the bridge may not be ready yet; callers retry */ }
+  };
+
+  const comboInput = (key, label) => {
+    const input = h('input', { class: 'rs-combo', type: 'text', readonly: '', 'aria-label': label, placeholder: t('sc_off') });
+    input.value = shortcuts[key] || '';
+    input.addEventListener('keydown', async (e) => {
+      if (e.key === 'Tab') return;
+      e.preventDefault();
+      if (e.key === 'Escape') { input.blur(); return; }
+      let combo = '';
+      if (e.key !== 'Backspace' && e.key !== 'Delete') {
+        const main = /^(?:Key|Digit)([A-Z0-9])$/.exec(e.code);
+        if (!main || !(e.ctrlKey || e.altKey)) return;
+        combo = (e.ctrlKey ? 'Ctrl+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey ? 'Shift+' : '') + main[1];
+      }
+      try {
+        const r = await call('set_shortcut', { key, combo });
+        shortcuts[key] = r.combo;
+        input.value = r.combo;
+      } catch (err) { showError(err); }
+    });
+    return input;
   };
 
   const languageCard = () => {
@@ -495,9 +570,15 @@
       toggleRow(t('lc_gpu'), t('lc_gpu_desc'), 'disable_gpu_compositing', settings.disable_gpu_compositing),
       h('div', { style: 'margin-top:12px' }, restartBtn), restartNote);
 
-    const themeRadio = (group, current, th) => h('label', { class: 'rs-radio' },
-      h('input', { type: 'radio', name: group, value: th.id, checked: current === (th.id || null), disabled: !!th.error }),
-      th.name || th.id, th.error ? h('span', { class: 'rs-bad' }, ' ' + t('th_error', { error: th.error })) : null);
+    const themeRadio = (group, current, th) => {
+      const c = colors(th.palette);
+      return h('label', { class: 'rs-tcard' },
+        h('input', { type: 'radio', name: group, value: th.id, checked: current === (th.id || null), disabled: !!th.error }),
+        h('span', { class: 'rs-face' },
+          h('span', { class: 'rs-swatch', style: 'background:' + c.back }, h('i', { style: 'background:' + c.bar }), h('b', { style: 'background:' + c.accent })),
+          h('span', { class: 'rs-tname' }, th.name || th.id, th.error ? h('span', { class: 'rs-bad' }, ' ' + t('th_error', { error: th.error })) : null)));
+    };
+    const cards = (...items) => h('div', { class: 'rs-cards' }, ...items);
     const pickCard = (title, group, command, ...children) => {
       const card = section(title, ...children);
       card.addEventListener('change', async (e) => {
@@ -511,15 +592,16 @@
     const highEnd = interfaces.filter((th) => th.high_end);
     const interfaceRadio = (th) => themeRadio('rs-interface', themes.interface, th);
     const interfaceCard = pickCard(t('card_interface'), 'rs-interface', 'set_interface',
-      interfaceRadio({ id: '', name: t('if_default') }),
-      ...interfaces.filter((th) => !th.high_end).map(interfaceRadio),
-      ...(highEnd.length ? [h('div', { class: 'rs-note' }, t('if_highend')), ...highEnd.map(interfaceRadio)] : []));
+      cards(interfaceRadio({ id: '', name: t('if_default') }), ...interfaces.filter((th) => !th.high_end).map(interfaceRadio)),
+      ...(highEnd.length ? [h('div', { class: 'rs-note' }, t('if_highend')), cards(...highEnd.map(interfaceRadio))] : []));
+    interfaceCard.classList.add('wide');
     const themeCard = pickCard(t('card_themes'), 'rs-theme', 'set_theme',
-      ...[{ id: '', name: t('th_none') }, ...themes.items.filter((th) => !th.interface)].map((th) => themeRadio('rs-theme', themes.active, th)),
+      cards(...[{ id: '', name: t('th_none') }, ...themes.items.filter((th) => !th.interface)].map((th) => themeRadio('rs-theme', themes.active, th))),
       h('div', { class: 'rs-note' }, t('th_dir', { dir: themes.dir })));
+    themeCard.classList.add('wide');
 
     const shortcutRows = [['sc_panel', 'panel'], ['sc_potato', 'potato_mode'], ['sc_sleep', 'sleep_mode'], ['sc_game', 'game_tools']]
-      .map(([label, key]) => row(t(label), shortcuts && parseCombo(shortcuts[key]) ? shortcuts[key] : t('sc_off')));
+      .map(([label, key]) => row(t(label), shortcuts ? comboInput(key, t(label)) : t('sc_off')));
     const shortcutsCard = section(t('card_shortcuts'), ...shortcutRows, h('div', { class: 'rs-note' }, t('sc_note')));
 
     const feedbackButton = (kind, key) => {
@@ -550,11 +632,56 @@
     const updatesCard = section(t('card_updates'),
       toggleRow(t('upd_opt'), t('upd_opt_desc'), 'update_check', settings.update_check));
 
+    const note = () => h('div', { class: 'rs-note', role: 'status' });
+    const actionButton = (label, out, run) => {
+      const btn = h('button', { class: 'rs-btn', type: 'button' }, label);
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try { await run(out); } catch (e) { showError(e); }
+        btn.disabled = false;
+      });
+      return btn;
+    };
+    const buttonRow = (...buttons) => h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:12px' }, ...buttons);
+
+    const randomNote = note();
+    const randomButton = (label, mode) => actionButton(t(label), randomNote, async (out) => {
+      const r = await call('random_game', { mode });
+      out.textContent = r.game ? t('rnd_picked', { name: r.game.name }) : t('rnd_none');
+    });
+    const randomCard = section(t('card_random'), h('div', { class: 'rs-desc' }, t('rnd_desc')),
+      buttonRow(randomButton('rnd_installed', 'installed'), randomButton('rnd_unplayed', 'unplayed')), randomNote);
+
+    let popups = null;
+    try { popups = await call('popups'); } catch (e) { /* Steam did not report the setting */ }
+    const hideCard = section(t('card_hide'),
+      switchRow(t('hide_new'), t('hide_new_desc'), settings.hide_whats_new, async (value) => {
+        await call('set_setting', { key: 'hide_whats_new', value });
+        hideWhatsNew(value);
+      }),
+      popups ? switchRow(t('popups'), t('popups_desc'), !popups.enabled, (hidden) => call('set_popups', { value: !hidden })) : null);
+
+    const transferNote = note();
+    const transferCard = section(t('card_transfer'), h('div', { class: 'rs-desc' }, t('tx_desc')), buttonRow(
+      actionButton(t('tx_export'), transferNote, async (out) => {
+        const r = await call('export_settings');
+        if (r.path) out.textContent = t('tx_exported');
+      }),
+      actionButton(t('tx_import'), transferNote, async (out) => {
+        const r = await call('import_settings');
+        if (!r.imported) return;
+        const s = await call('settings');
+        setLangLocal(s.language);
+        hideWhatsNew(s.hide_whats_new);
+        await refreshLanguage();
+        showToast(r.skipped ? t('tx_skipped', { n: r.skipped }) : t('tx_imported'));
+      })), transferNote);
+
     const tabs = [
-      ['general', 'nav_general', [languageCard(), statusCard, updatesCard, shortcutsCard, feedbackCard]],
+      ['general', 'nav_general', [languageCard(), statusCard, hideCard, updatesCard, shortcutsCard, transferCard, feedbackCard]],
       ['themes', 'nav_themes', [interfaceCard, themeCard]],
       ['perf', 'nav_perf', [perfCard, memBox, downloadCard, launchCard]],
-      ['library', 'nav_library', [seriesCard]],
+      ['library', 'nav_library', [randomCard, seriesCard]],
     ];
     const buttons = [];
     const grids = [];
@@ -654,9 +781,18 @@
   let updateCurrent = '';
   let updateMsg = '';
   let updateChecked = false;
+  let updateCanInstall = false;
   const hideUpdate = () => { if (updateBox) { updateBox.remove(); updateBox = null; } };
   const openUpdateLink = (which) => {
     call('update_link', { which }).catch((e) => { updateMsg = e.message; renderUpdateNotice(); });
+  };
+  const installUpdate = async () => {
+    if (!updateCanInstall) { openUpdateLink('release'); return; }
+    updateCanInstall = false;
+    updateMsg = t('upd_installing');
+    renderUpdateNotice();
+    try { await call('update_install'); }
+    catch (e) { updateCanInstall = true; updateMsg = e.message; renderUpdateNotice(); }
   };
   const renderUpdateNotice = () => {
     if (!updateBox || !updateInfo) return;
@@ -667,7 +803,7 @@
         h('button', { class: 'rs-upd-link', type: 'button', onclick: () => openUpdateLink('diff') }, t('upd_diff'))),
       ...(updateMsg ? [h('div', { class: 'rs-upd-msg' }, updateMsg)] : []),
       h('div', { class: 'rs-upd-btns' },
-        h('button', { class: 'rs-upd-main', type: 'button', onclick: () => openUpdateLink('release') }, t('upd_update')),
+        h('button', { class: 'rs-upd-main', type: 'button', onclick: installUpdate }, t('upd_update')),
         h('button', { type: 'button', onclick: hideUpdate }, t('upd_later'))));
   };
   const checkUpdate = async () => {
@@ -678,6 +814,7 @@
       if (!r.available || destroyed) return;
       updateInfo = r.info;
       updateCurrent = r.current;
+      updateCanInstall = !!r.can_install;
       updateBox = h('div', { id: 'rusteam-update', role: 'dialog' });
       document.body.append(updateBox);
       renderUpdateNotice();
@@ -778,6 +915,7 @@
   let booted = false;
   let destroyed = false;
   const onKey = (e) => {
+    if (e.target && e.target.classList && e.target.classList.contains('rs-combo')) return;
     if (e.key !== 'Escape') { runShortcut(e); return; }
     if (modal) { closeModal(); return; }
     closePanel();
@@ -860,6 +998,7 @@
     hideOnboarding();
     hideUpdate();
     clearTimeout(toastTimer);
+    hideWhatsNew(false);
     if (toast) { toast.remove(); toast = null; }
     if (finishTimer) { clearInterval(finishTimer); finishTimer = null; }
     hideBanner();
@@ -872,6 +1011,7 @@
     if (style) style.remove();
     removeStale();
     document.querySelectorAll('[data-rs]').forEach((e) => e.removeAttribute('data-rs'));
+    document.querySelectorAll('[data-rs-whatsnew]').forEach((e) => e.removeAttribute('data-rs-whatsnew'));
     cleanups.forEach((f) => { try { f(); } catch (e) { /* ignore */ } });
     delete window.__rusteamUi;
   };

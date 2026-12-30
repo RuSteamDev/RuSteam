@@ -168,6 +168,8 @@ pub struct UiConfig {
     pub enabled: bool,
     /// Interface language code (see `SUPPORTED_LANGUAGES`).
     pub language: String,
+    /// Hides the "What's New" shelf on the library home page.
+    pub hide_whats_new: bool,
 }
 
 /// Languages the Steam-side interface is translated into.
@@ -190,6 +192,7 @@ impl Default for UiConfig {
         Self {
             enabled: true,
             language: DEFAULT_LANGUAGE.to_string(),
+            hide_whats_new: false,
         }
     }
 }

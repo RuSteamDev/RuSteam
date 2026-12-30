@@ -12,7 +12,7 @@ type Reply = Result<Value, String>;
 
 impl App {
     /// The newer release, if any. Asked once per start and only when `[updates] check` is on.
-    async fn available_update(&self) -> Option<&UpdateInfo> {
+    pub(super) async fn available_update(&self) -> Option<&UpdateInfo> {
         let enabled = self.config().updates.check;
         if !enabled {
             return None;
@@ -34,7 +34,10 @@ impl App {
 
     pub(super) async fn update_status(&self) -> Value {
         match self.available_update().await {
-            Some(info) => json!({ "available": true, "current": VERSION, "info": info }),
+            Some(info) => json!({
+                "available": true, "current": VERSION, "info": info,
+                "can_install": crate::updater::updater_exe().is_some(),
+            }),
             None => json!({ "available": false }),
         }
     }

@@ -54,6 +54,17 @@ yours differ). The in-app update notice does not depend on signing: it only open
 Only the installer is signed in CI today. The two-stage flow (sign `rusteam.exe` and `rusteam-core.exe`, build the installer
 around them, then sign the installer) needs `scripts/dist.ps1` split in two and is not done yet.
 
+## Self-update signature
+
+The in-app updater trusts one minisign (Ed25519) key. It is separate from Authenticode and costs nothing.
+
+1. On your own PC: `cargo install rsign2 --version 0.7.0 --locked`, then `rsign generate -E -W -p rusteam.pub -s rusteam.key`.
+2. Paste the second line of `rusteam.pub` as a new line in `crates/rusteam-core/update_key.pub` and commit it.
+3. Store the whole `rusteam.key` file as the repository secret `RUSTEAM_UPDATE_KEY`: `Get-Content rusteam.key -Raw | gh secret set RUSTEAM_UPDATE_KEY`.
+4. Keep an offline copy of `rusteam.key` and delete the one on disk. Anyone who has it can push code to every user; if it is lost or leaked, ship a new public key in a release that users install by hand.
+
+The release workflow then publishes `RuSteam-<version>-portable.zip.minisig`. Without the secret a release has no signature and the updater refuses it.
+
 ## Signing a local build
 
 `scripts/dist.ps1` signs the executables and the installer (the uninstaller is a copy of it) when a certificate file is provided:
