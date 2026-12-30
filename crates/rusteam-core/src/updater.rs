@@ -198,6 +198,12 @@ mod tests {
         assert!(verify("", SIGNED, SIGNATURE, "9.9.9").is_err());
     }
 
+    #[test]
+    fn the_built_in_key_is_valid() {
+        let key = key_line(PUBLIC_KEY).expect("a release key");
+        assert!(PublicKey::from_base64(key).is_ok());
+    }
+
     fn zip_of(entries: &[&str]) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for name in entries {

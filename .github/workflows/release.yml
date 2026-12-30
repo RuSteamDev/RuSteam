@@ -89,6 +89,11 @@ jobs:
           [IO.File]::WriteAllText($key, $env:UPDATE_KEY)
           rsign sign -W -s $key -t "rusteam $version" -x "RuSteam-$version-portable.zip.minisig" "RuSteam-$version-portable.zip"
           $failed = $LASTEXITCODE -ne 0
+          if (-not $failed) {
+            # A secret that does not match the built-in public key would ship an update nobody can install.
+            rsign verify -p crates/rusteam-core/update_key.pub -x "RuSteam-$version-portable.zip.minisig" "RuSteam-$version-portable.zip"
+            $failed = $LASTEXITCODE -ne 0
+          }
           Remove-Item $key
           if ($failed) { throw 'signing the update failed' }
       - uses: actions/upload-artifact@v4

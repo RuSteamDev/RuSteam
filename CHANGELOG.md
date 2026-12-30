@@ -14,7 +14,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 - Theme and interface preview cards.
 - Anti-cheat badge on library and store pages.
 - Export and import settings and themes as a zip.
-- Signed in-app update (`update.exe`): the release must carry a valid signature. It stays off until the project's public key is added; until then **Update** opens the release page.
+- Signed in-app update (`update.exe`): the release must carry a valid signature. Updating from 0.2.0 or older is still manual.
 
 ### Fixed
 - The service no longer exits with "nothing to apply" when only Sleep Mode or trim-when-hidden is enabled.
