@@ -53,20 +53,24 @@ fn read_launch_script(app_id: u32) -> String {
     )
 }
 
-fn random_script(unplayed: bool) -> String {
-    let filter = if unplayed {
-        "!a.minutes_playtime_forever && !a.rt_last_time_played"
-    } else {
-        "a.installed"
+fn random_script(mode: &str) -> Option<String> {
+    let (source, filter) = match mode {
+        "installed" => ("allAppsCollection", "a.installed"),
+        "favorites" => ("GetCollection('favorite')", "true"),
+        "unplayed" => (
+            "allAppsCollection",
+            "!a.minutes_playtime_forever && !a.rt_last_time_played",
+        ),
+        "all" => ("allAppsCollection", "true"),
+        _ => return None,
     };
-    format!(
-        "(() => {{ const pool = collectionStore.allAppsCollection.allApps.filter((a) => a.app_type === 1 && ({filter})); \
+    Some(format!(
+        "(() => {{ const pool = (collectionStore.{source}?.allApps || []).filter((a) => a.app_type === 1 && ({filter})); \
          if (!pool.length) return null; const g = pool[Math.floor(Math.random() * pool.length)]; \
          SteamClient.URL.ExecuteSteamURL('steam://nav/games/details/' + g.appid); \
          return {{ app_id: g.appid, name: g.display_name }}; }})()"
-    )
+    ))
 }
-
 /// `Ctrl`/`Alt` plus one letter or digit (optionally `Shift`), in canonical order; empty turns it off.
 fn normalize_combo(text: &str) -> Option<String> {
     if text.is_empty() {
@@ -151,8 +155,12 @@ impl App {
     }
 
     async fn random_game(&self, args: &Value) -> Reply {
-        let unplayed = args.get("mode").and_then(Value::as_str) == Some("unplayed");
-        let game = self.steam_eval(&random_script(unplayed)).await?;
+        let script = args
+            .get("mode")
+            .and_then(Value::as_str)
+            .and_then(random_script)
+            .ok_or("unknown mode")?;
+        let game = self.steam_eval(&script).await?;
         Ok(json!({ "game": game }))
     }
 

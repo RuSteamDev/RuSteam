@@ -5,7 +5,7 @@
   if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
   if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
   /* Remove leftovers (panel, style, and the tab of RuSteam 0.1.1 and older) from a previous RuSteam that exited abruptly. */
-  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-dice, #rusteam-ac, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-dice, #rusteam-dice-menu, #rusteam-ac, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
   removeStale();
   const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
   const cleanups = [];
@@ -106,6 +106,9 @@
   #rusteam-dice { flex: none; width: 20px; height: 20px; padding: 0; margin-right: 8px; border: 0; background: none; color: #8f98a0; cursor: pointer; }
   #rusteam-dice:hover, #rusteam-dice:focus-visible { color: #fff; }
   #rusteam-dice svg { display: block; width: 100%; height: 100%; }
+  #rusteam-dice-menu { position: fixed; z-index: 2147483400; min-width: 160px; background: #3d4450; box-shadow: 0 6px 24px rgba(0,0,0,.6); padding: 4px 0; }
+  #rusteam-dice-menu button { display: block; width: 100%; text-align: left; border: 0; background: none; color: #dcdedf; padding: 7px 14px; font: 13px "Motiva Sans", Arial, sans-serif; cursor: pointer; }
+  #rusteam-dice-menu button:hover, #rusteam-dice-menu button:focus { background: #dcdedf; color: #171d25; }
   [data-rs-dim] { color: rgb(220, 222, 223) !important; }
   [data-rs-dim]::after { display: none !important; }
   `;
@@ -222,9 +225,28 @@
       ...[8, 12, 16].map((at) => make('circle', { cx: at, cy: at, r: 1.8, fill: 'currentColor' })));
     return svg;
   };
-  const playRandom = async () => {
+  const RANDOM_MODES = [['installed', 'rnd_installed'], ['favorites', 'rnd_favorites'], ['unplayed', 'rnd_unplayed'], ['all', 'rnd_all']];
+  let diceMenu = null;
+  const closeDiceMenu = () => {
+    if (!diceMenu) return;
+    diceMenu.remove();
+    diceMenu = null;
+    document.removeEventListener('mousedown', onOutsideDice, true);
+  };
+  const onOutsideDice = (e) => { if (!diceMenu.contains(e.target) && !e.target.closest('#rusteam-dice')) closeDiceMenu(); };
+  const toggleDiceMenu = () => {
+    if (diceMenu) { closeDiceMenu(); return; }
+    const at = document.getElementById('rusteam-dice').getBoundingClientRect();
+    diceMenu = h('div', { id: 'rusteam-dice-menu', role: 'menu', style: 'left:' + at.left + 'px;top:' + (at.bottom + 6) + 'px' },
+      ...RANDOM_MODES.map(([mode, label]) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closeDiceMenu(); playRandom(mode); } }, t(label))));
+    diceMenu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeDiceMenu(); } });
+    document.body.append(diceMenu);
+    document.addEventListener('mousedown', onOutsideDice, true);
+    diceMenu.firstChild.focus();
+  };
+  const playRandom = async (mode) => {
     try {
-      const r = await call('random_game', { mode: 'installed' });
+      const r = await call('random_game', { mode });
       showToast(r.game ? t('rnd_picked', { name: r.game.name }) : t('rnd_none'));
     } catch (e) { showToast(e.message || String(e)); }
   };
@@ -233,7 +255,7 @@
     const icon = document.querySelector('.SVGIcon_ReadyToPlay');
     const holder = icon && icon.parentElement && icon.parentElement.parentElement;
     if (!holder) return;
-    const button = h('button', { id: 'rusteam-dice', type: 'button', title: t('card_random'), 'aria-label': t('card_random'), onclick: playRandom });
+    const button = h('button', { id: 'rusteam-dice', type: 'button', title: t('card_random'), 'aria-label': t('card_random'), onclick: toggleDiceMenu });
     button.append(diceIcon());
     holder.prepend(button);
   };
@@ -682,7 +704,7 @@
       out.textContent = r.game ? t('rnd_picked', { name: r.game.name }) : t('rnd_none');
     });
     const randomCard = section(t('card_random'), h('div', { class: 'rs-desc' }, t('rnd_desc')),
-      buttonRow(randomButton('rnd_installed', 'installed'), randomButton('rnd_unplayed', 'unplayed')), randomNote);
+      buttonRow(...RANDOM_MODES.map(([mode, label]) => randomButton(label, mode))), randomNote);
 
     let popups = null;
     try { popups = await call('popups'); } catch (e) { /* Steam did not report the setting */ }
@@ -951,6 +973,7 @@
   const onKey = (e) => {
     if (e.target && e.target.classList && e.target.classList.contains('rs-combo')) return;
     if (e.key !== 'Escape') { runShortcut(e); return; }
+    if (diceMenu) { closeDiceMenu(); return; }
     if (modal) { closeModal(); return; }
     closePanel();
   };
@@ -1033,6 +1056,7 @@
     hideUpdate();
     clearTimeout(toastTimer);
     hideWhatsNew(false);
+    closeDiceMenu();
     if (toast) { toast.remove(); toast = null; }
     if (finishTimer) { clearInterval(finishTimer); finishTimer = null; }
     hideBanner();
