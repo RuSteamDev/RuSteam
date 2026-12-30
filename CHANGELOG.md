@@ -4,7 +4,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.2.1]
+## [0.2.1] - 2026-12-31
 
 ### Added
 - Hide the library's "What's New" shelf, and Steam's news and offer popups.
