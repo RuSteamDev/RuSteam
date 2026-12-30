@@ -33,9 +33,21 @@ fn fatal(text: &str) -> i32 {
     1
 }
 
+/// After an update the old process needs a moment to exit and release the lock.
+fn acquire_instance() -> Option<platform::SingleInstance> {
+    let updated = std::env::args().any(|a| a == rusteam_core::updater::AFTER_UPDATE_ARG);
+    for _ in 0..if updated { 120 } else { 0 } {
+        if let Some(lock) = platform::acquire_single_instance(daemon::INSTANCE_NAME) {
+            return Some(lock);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    platform::acquire_single_instance(daemon::INSTANCE_NAME)
+}
+
 fn run() -> i32 {
     // A second instance exits silently.
-    let Some(_instance) = platform::acquire_single_instance(daemon::INSTANCE_NAME) else {
+    let Some(_instance) = acquire_instance() else {
         return 0;
     };
 

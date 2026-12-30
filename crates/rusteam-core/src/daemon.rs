@@ -95,6 +95,8 @@ pub async fn run(params: Params, stop: impl Future<Output = ()>) -> Result<()> {
     if config.theme.active.is_none()
         && config.theme.interface.is_none()
         && !features.any()
+        && !perf.sleep_mode
+        && !perf.trim_when_hidden
         && !ui_enabled
     {
         bail!(

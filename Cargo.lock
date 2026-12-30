@@ -1254,6 +1254,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "minisign-verify"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22f9645cb765ea72b8111f36c522475d2daa0d22c957a9826437e97534bc4e9e"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1991,12 +1997,13 @@ dependencies = [
 
 [[package]]
 name = "rusteam-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "directories",
  "futures-util",
  "image",
+ "minisign-verify",
  "rfd",
  "rusteam-injector",
  "serde",
@@ -2017,7 +2024,7 @@ dependencies = [
 
 [[package]]
 name = "rusteam-injector"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "futures-util",
@@ -2031,7 +2038,7 @@ dependencies = [
 
 [[package]]
 name = "rusteam-installer"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "directories",

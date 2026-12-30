@@ -35,11 +35,11 @@ function Sign-File([string]$path) {
 $stage = Join-Path $root 'target\dist-staging'
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
-foreach ($f in 'rusteam.exe', 'rusteam-core.exe') {
+foreach ($f in 'rusteam.exe', 'rusteam-core.exe', 'update.exe') {
   if (-not (Test-Path "target\release\$f")) { throw "target\release\$f was not produced by the build." }
   Copy-Item "target\release\$f" $stage
 }
-foreach ($f in 'rusteam.exe', 'rusteam-core.exe') { Sign-File (Join-Path $stage $f) }
+foreach ($f in 'rusteam.exe', 'rusteam-core.exe', 'update.exe') { Sign-File (Join-Path $stage $f) }
 Copy-Item 'themes' (Join-Path $stage 'themes') -Recurse
 foreach ($f in 'README.md', 'CREDITS.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md', 'LICENSE') { Copy-Item $f $stage }
 

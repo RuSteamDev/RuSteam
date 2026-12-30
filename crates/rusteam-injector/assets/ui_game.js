@@ -48,6 +48,26 @@
   let currentApp = null;
   let modal = null;
   let modalApp = null;
+  let acBadge = null;
+  let badgeApp = null;
+  const badgeKinds = new Map();
+
+  /* Shown only when something was detected: no badge is not a promise that a game has no anti-cheat. */
+  const hideAcBadge = () => { if (acBadge) { acBadge.remove(); acBadge = null; } };
+  async function showAcBadge(appId) {
+    if (appId === badgeApp) return;
+    badgeApp = appId;
+    hideAcBadge();
+    if (!appId) return;
+    try {
+      if (!badgeKinds.has(appId)) badgeKinds.set(appId, (await call('anticheat', { app_id: appId })).kinds);
+    } catch (e) { badgeApp = null; return; }
+    const kinds = badgeKinds.get(appId);
+    if (badgeApp !== appId || !kinds.length) return;
+    hideAcBadge();
+    acBadge = h('div', { id: 'rusteam-ac', role: 'status' }, t('ac_badge', { kinds: kinds.join(', ') }));
+    document.body.append(acBadge);
+  }
 
   /* The Steam app id of the page that is open right now. The Rust side reads it from Steam's own page
      URLs (library: /library/app/ID, store: /app/ID), which is exact and independent of timing, artwork,
@@ -62,6 +82,7 @@
       currentApp = null;
     }
     gameTickBusy = false;
+    showAcBadge(currentApp);
   }
 
   function startGameTools() {
@@ -72,6 +93,7 @@
   function stopGameTools() {
     if (gameTimer) { clearInterval(gameTimer); gameTimer = null; }
     closeModal();
+    hideAcBadge();
     document.querySelectorAll('#rusteam-modal, .rs-ctx').forEach((e) => e.remove());
   }
 
@@ -137,7 +159,7 @@
     const closeBtn = box.querySelector('.rs-x');
     if (closeBtn) closeBtn.focus();
 
-    const tabs = [['info', 'gt_tab_info', renderInfo], ['saves', 'gt_tab_saves', renderSaves], ['upd', 'gt_tab_update', renderUpdate], ['art', 'gt_tab_art', renderArt]];
+    const tabs = [['info', 'gt_tab_info', renderInfo], ['saves', 'gt_tab_saves', renderSaves], ['upd', 'gt_tab_update', renderUpdate], ['art', 'gt_tab_art', renderArt], ['launch', 'gt_tab_launch', renderLaunch]];
     const show = (key) => {
       modal.setAttribute('data-tab', key);
       tabsBar.replaceChildren(...tabs.map(([k, label]) =>
@@ -249,6 +271,25 @@
       h('label', { class: 'rs-row2' }, box, t('up_check')),
       h('div', { class: 'rs-warn' }, t('up_warn')),
       msg);
+  }
+
+  async function renderLaunch(root, appId) {
+    const r = await call('launch_options', { app_id: appId });
+    const msg = h('div', { class: 'rs-desc', role: 'status' });
+    const current = h('div', { class: 'rs-path' });
+    const draw = (options) => { current.textContent = options || t('lo_empty'); };
+    draw(r.options);
+    const rows = r.flags.map((f) => {
+      const box = h('input', { type: 'checkbox', checked: f.on });
+      box.addEventListener('change', async () => {
+        box.disabled = true;
+        try { draw((await call('set_launch_option', { app_id: appId, flag: f.flag, value: box.checked })).options); msg.textContent = ''; }
+        catch (e) { box.checked = !box.checked; msg.className = 'rs-err'; msg.textContent = e.message || String(e); }
+        box.disabled = false;
+      });
+      return h('label', { class: 'rs-row2' }, box, f.flag);
+    });
+    setKids(root, h('div', { class: 'rs-desc' }, t('lo_desc')), ...rows, current, msg);
   }
 
   async function renderArt(root, appId, forceKey) {

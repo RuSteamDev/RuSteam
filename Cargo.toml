@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.88"
 license = "GPL-3.0-only"
@@ -21,6 +21,8 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sysinfo = { version = "0.36", default-features = false, features = ["system"] }
+# Verifies the signature of self-updates; no dependencies of its own.
+minisign-verify = "0.2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tempfile = "3"
 thiserror = "1"
