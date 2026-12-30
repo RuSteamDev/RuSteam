@@ -5,7 +5,7 @@
   if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
   if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
   /* Remove leftovers (panel, style, and the tab of RuSteam 0.1.1 and older) from a previous RuSteam that exited abruptly. */
-  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-ac, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-dice, #rusteam-ac, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
   removeStale();
   const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
   const cleanups = [];
@@ -103,6 +103,9 @@
   #rusteam-panel input.rs-combo { width: 130px; text-align: center; background: #0e141b; color: #dcdedf; border: 1px solid #3d4450; padding: 5px 7px; border-radius: 2px; }
   #rusteam-ac { position: fixed; left: 150px; bottom: 12px; z-index: 2147482000; background: #1b2838;
     color: #ffc82c; border: 1px solid #ffc82c; border-radius: 3px; padding: 3px 10px; font: 12px "Motiva Sans", Arial, sans-serif; pointer-events: none; }
+  #rusteam-dice { flex: none; width: 20px; height: 20px; padding: 0; margin-right: 8px; border: 0; background: none; color: #8f98a0; cursor: pointer; }
+  #rusteam-dice:hover, #rusteam-dice:focus-visible { color: #fff; }
+  #rusteam-dice svg { display: block; width: 100%; height: 100%; }
   [data-rs-dim] { color: rgb(220, 222, 223) !important; }
   [data-rs-dim]::after { display: none !important; }
   `;
@@ -204,6 +207,35 @@
     document.documentElement.toggleAttribute('data-rs-nonew', !!on);
     if (on && !shelfTimer) { shelfTimer = setInterval(markShelf, 1000); markShelf(); }
     else if (!on && shelfTimer) { clearInterval(shelfTimer); shelfTimer = null; }
+  };
+
+  /* "What should I play?" next to the filter icons above the game list. The icon class is Steam's own
+     component name, which survives its builds; the hashed classes around it do not. */
+  const diceIcon = () => {
+    const make = (tag, attributes) => {
+      const el = document.createElementNS('http:' + '/' + '/www.w3.org/2000/svg', tag);
+      for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, value);
+      return el;
+    };
+    const svg = make('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    svg.append(make('rect', { x: 3, y: 3, width: 18, height: 18, rx: 4, fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }),
+      ...[8, 12, 16].map((at) => make('circle', { cx: at, cy: at, r: 1.8, fill: 'currentColor' })));
+    return svg;
+  };
+  const playRandom = async () => {
+    try {
+      const r = await call('random_game', { mode: 'installed' });
+      showToast(r.game ? t('rnd_picked', { name: r.game.name }) : t('rnd_none'));
+    } catch (e) { showToast(e.message || String(e)); }
+  };
+  const mountRandomButton = () => {
+    if (document.getElementById('rusteam-dice')) return;
+    const icon = document.querySelector('.SVGIcon_ReadyToPlay');
+    const holder = icon && icon.parentElement && icon.parentElement.parentElement;
+    if (!holder) return;
+    const button = h('button', { id: 'rusteam-dice', type: 'button', title: t('card_random'), 'aria-label': t('card_random'), onclick: playRandom });
+    button.append(diceIcon());
+    holder.prepend(button);
   };
 
   /* ---- Find Steam's top navigation row; the panel opens right below it ---- */
@@ -907,6 +939,8 @@
     renderOnboarding();
     renderUpdateNotice();
     refreshGameToolsLanguage();
+    const dice = document.getElementById('rusteam-dice');
+    if (dice) { dice.remove(); mountRandomButton(); }
   };
 
   /* ---- Setup ---- */
@@ -957,7 +991,7 @@
 
   const loadLanguageWithRetry = (attempt) => {
     ensureLang().then(() => {
-      if (langLoaded) { refreshGameToolsLanguage(); showOnboarding(); checkUpdate(); }
+      if (langLoaded) { mountRandomButton(); refreshGameToolsLanguage(); showOnboarding(); checkUpdate(); }
       else if (attempt < 8) setTimeout(() => loadLanguageWithRetry(attempt + 1), 1500);
     });
   };
@@ -968,7 +1002,7 @@
     style = h('style', { id: 'rusteam-ui-style' });
     style.textContent = CSS + GAME_CSS;
     (document.head || document.documentElement).append(style);
-    observer = new MutationObserver(() => { mountContextEntry(); schedule(); });
+    observer = new MutationObserver(() => { mountContextEntry(); mountRandomButton(); schedule(); });
     observer.observe(document.documentElement, { childList: true, subtree: true });
     schedule();
     window.addEventListener('resize', positionPanel);

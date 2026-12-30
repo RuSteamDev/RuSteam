@@ -9,7 +9,7 @@ This project uses [Semantic Versioning](https://semver.org/).
 ### Added
 - Hide the library's "What's New" shelf, and Steam's news and offer popups.
 - Change keyboard shortcuts in the panel.
-- "What should I play?": open a random installed or never-played game.
+- "What should I play?": open a random installed or never-played game, also from a dice button above the library list.
 - Launch option templates in Game tools.
 - Theme and interface preview cards.
 - Anti-cheat badge on library and store pages.
