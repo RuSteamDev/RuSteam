@@ -49,7 +49,7 @@ are listed in the [Privacy Policy](../PRIVACY.md).
 `.github/workflows/release.yml` has three steps that sign the installer with SignPath and rewrite `SHA256SUMS.txt` from the
 signed file. They are skipped until you set the repository **variable** `SIGNPATH_ORGANIZATION_ID` and the **secret**
 `SIGNPATH_API_TOKEN`, and the SignPath project uses the slugs `rusteam` and `release-signing` (change them in the workflow if
-yours differ). The in-app update notice does not depend on signing: it only opens the release page.
+yours differ). The in-app update does not depend on Authenticode: it uses the minisign signature described below.
 
 Only the installer is signed in CI today. The two-stage flow (sign `rusteam.exe` and `rusteam-core.exe`, build the installer
 around them, then sign the installer) needs `scripts/dist.ps1` split in two and is not done yet.

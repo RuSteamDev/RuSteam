@@ -727,6 +727,7 @@
         const s = await call('settings');
         setLangLocal(s.language);
         hideWhatsNew(s.hide_whats_new);
+        shortcuts = s.shortcuts;
         await refreshLanguage();
         showToast(r.skipped ? t('tx_skipped', { n: r.skipped }) : t('tx_imported'));
       })), transferNote);
@@ -836,17 +837,19 @@
   let updateMsg = '';
   let updateChecked = false;
   let updateCanInstall = false;
+  let updateRunning = false;
   const hideUpdate = () => { if (updateBox) { updateBox.remove(); updateBox = null; } };
   const openUpdateLink = (which) => {
     call('update_link', { which }).catch((e) => { updateMsg = e.message; renderUpdateNotice(); });
   };
   const installUpdate = async () => {
+    if (updateRunning) return;
     if (!updateCanInstall) { openUpdateLink('release'); return; }
-    updateCanInstall = false;
+    updateRunning = true;
     updateMsg = t('upd_installing');
     renderUpdateNotice();
     try { await call('update_install'); }
-    catch (e) { updateCanInstall = true; updateMsg = e.message; renderUpdateNotice(); }
+    catch (e) { updateRunning = false; updateMsg = e.message; renderUpdateNotice(); }
   };
   const renderUpdateNotice = () => {
     if (!updateBox || !updateInfo) return;
@@ -1014,7 +1017,7 @@
 
   const loadLanguageWithRetry = (attempt) => {
     ensureLang().then(() => {
-      if (langLoaded) { mountRandomButton(); refreshGameToolsLanguage(); showOnboarding(); checkUpdate(); }
+      if (langLoaded) { document.getElementById('rusteam-dice')?.remove(); mountRandomButton(); refreshGameToolsLanguage(); showOnboarding(); checkUpdate(); }
       else if (attempt < 8) setTimeout(() => loadLanguageWithRetry(attempt + 1), 1500);
     });
   };

@@ -48,7 +48,7 @@ fn with_flag(options: &str, flag: &str, on: bool) -> String {
 fn read_launch_script(app_id: u32) -> String {
     format!(
         "new Promise((res) => {{ let h; const done = (v) => {{ res(v); setTimeout(() => h && h.unregister(), 0); }}; \
-         h = SteamClient.Apps.RegisterForAppDetails({app_id}, (d) => done(d.strLaunchOptions || '')); \
+         h = SteamClient.Apps.RegisterForAppDetails({app_id}, (d) => done(typeof d.strLaunchOptions === 'string' ? d.strLaunchOptions : null)); \
          setTimeout(() => done(null), 3000); }})"
     )
 }
@@ -290,6 +290,8 @@ impl App {
     }
 
     async fn update_install(&self) -> Reply {
+        static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _running = RUNNING.try_lock().map_err(|_| "update_failed|busy")?;
         let info = self.available_update().await.ok_or("update_none")?;
         let version = info.version.clone();
         let exe = crate::updater::updater_exe().ok_or("update_manual")?;

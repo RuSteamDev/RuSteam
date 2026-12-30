@@ -34,6 +34,9 @@ Nothing is rewritten; the previous theme stays in effect. This stops a theme fro
 - **Upgrade-only:** a release is offered only if its version is strictly newer than the installed one. The same, older or pre-release versions are ignored.
 - The release page and comparison links are built by RuSteam from the version numbers, not taken from the page or GitHub's answer.
 
+## Steam settings changed from the panel
+Launch option checkboxes and the news and offer popups switch change Steam's own settings, only when you click them. `rusteam-core.exe cleanup` does not revert them; undo them in the panel or in Steam.
+
 ## Known limitations
 
 - The application is not digitally signed; Windows SmartScreen may show a warning.
