@@ -259,6 +259,8 @@
       h('button', { class: 'rs-btn sec', onclick: () => call('open_url', { url: info.page_url }).catch(() => {}) }, t('info_open')));
   }
 
+  const fmtSize = (bytes) => (bytes && bytes < 1048576 ? Math.ceil(bytes / 1024) + ' KB' : fmtMB(bytes / 1048576));
+
   async function renderSaves(root, appId, notice) {
     const info = await call('game_info', { app_id: appId });
     const msg = h('div', { class: 'rs-desc' + (notice ? ' rs-ok' : ''), role: 'status' }, notice || '');
@@ -296,7 +298,7 @@
         armed = false; restoreBtn.textContent = t('sv_restore'); restoreBtn.disabled = false;
       });
       const bar = h('span', { class: 'rs-bar', 'aria-hidden': 'true' }, h('i', { style: 'width:' + Math.round(100 * b.size / largest) + '%' }));
-      list.append(h('li', null, h('span', null, stamp(b.created) + ' · ' + fmtMB(b.size / 1048576)), bar, restoreBtn));
+      list.append(h('li', null, h('span', null, stamp(b.created) + ' · ' + fmtSize(b.size)), bar, restoreBtn));
     }
 
     const pruneInput = h('input', { type: 'checkbox', checked: !!(info.backup && info.backup.prune) });
@@ -311,7 +313,7 @@
     });
     const total = items.reduce((sum, b) => sum + b.size, 0);
     const usage = info.backup && info.backup.dir
-      ? h('div', { class: 'rs-desc' }, t('sv_total', { game: fmtMB(total / 1048576), all: fmtMB((info.backup.all_bytes || 0) / 1048576) }))
+      ? h('div', { class: 'rs-desc' }, t('sv_total', { game: fmtSize(total), all: fmtSize(info.backup.all_bytes || 0) }))
       : null;
 
     setKids(root,

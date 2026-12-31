@@ -244,12 +244,12 @@ impl App {
     /// Reads (`done == false`) or sets (`done == true`) the one-time onboarding callout flag in `state.toml`.
     fn onboarding(&self, done: bool) -> BridgeResult {
         let path = State::path_next_to(&self.config_path);
-        let mut state = State::load(&path).map_err(|e| e.to_string())?;
+        let state = State::load(&path).map_err(|e| e.to_string())?;
         if done && !state.onboarding_shown {
-            state.onboarding_shown = true;
-            state.save(&path).map_err(|e| e.to_string())?;
+            State::update(&path, |state| state.onboarding_shown = true)
+                .map_err(|e| e.to_string())?;
         }
-        Ok(json!({ "shown": state.onboarding_shown }))
+        Ok(json!({ "shown": done || state.onboarding_shown }))
     }
 
     fn settings(&self) -> Value {

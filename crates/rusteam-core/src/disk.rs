@@ -31,8 +31,10 @@ pub fn installed_games(steam: &SteamInstall) -> Vec<InstalledGame> {
         .filter_map(|entry| parse(&std::fs::read_to_string(entry.path()).ok()?))
         .filter(|game| !NOT_GAMES.contains(&game.app_id))
         .collect();
-    games.sort_by(|a, b| b.size.cmp(&a.size).then(a.app_id.cmp(&b.app_id)));
+    // A stale manifest can be left in a second library: keep one entry per game.
+    games.sort_by_key(|game| (game.app_id, std::cmp::Reverse(game.size)));
     games.dedup_by_key(|game| game.app_id);
+    games.sort_by_key(|game| std::cmp::Reverse(game.size));
     games
 }
 
@@ -65,7 +67,7 @@ mod tests {
         std::fs::create_dir_all(&apps).unwrap();
         for (file, text) in [
             ("appmanifest_10.acf", manifest(10, "Small", 5)),
-            ("appmanifest_20.acf", manifest(20, "Big", 500)),
+            ("appmanifest_20.acf", manifest(20, r#"The \"Big\""#, 500)),
             (
                 "appmanifest_228980.acf",
                 manifest(228_980, "Redistributables", 9),
@@ -77,7 +79,7 @@ mod tests {
         let games = installed_games(&steam);
         let ids: Vec<u32> = games.iter().map(|g| g.app_id).collect();
         assert_eq!(ids, [20, 10]);
-        assert_eq!(games[0].name, "Big");
+        assert_eq!(games[0].name, "The \"Big\"");
         assert_eq!(games[0].last_played, 0);
     }
 }

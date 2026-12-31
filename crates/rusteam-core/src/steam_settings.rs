@@ -86,7 +86,9 @@ pub fn has_changes(state: &State) -> bool {
 /// Puts every recorded value back. What could not be restored stays recorded.
 /// Returns how many were restored and the first error.
 pub async fn restore(port: u16, state_path: &Path) -> Result<(usize, Option<String>), String> {
-    let mut state = State::load(state_path).map_err(|e| e.to_string())?;
+    let state = State::load(state_path).map_err(|e| e.to_string())?;
+    let mut apps_done = Vec::new();
+    let mut popups_done = false;
     let mut restored = 0;
     let mut error = None;
     for (app, flags) in state.launch_flags_before.clone() {
@@ -104,7 +106,7 @@ pub async fn restore(port: u16, state_path: &Path) -> Result<(usize, Option<Stri
         .await;
         match result {
             Ok(()) => {
-                state.launch_flags_before.remove(&app);
+                apps_done.push(app);
                 restored += 1;
             }
             Err(e) => error = error.or(Some(e)),
@@ -113,13 +115,20 @@ pub async fn restore(port: u16, state_path: &Path) -> Result<(usize, Option<Stri
     if let Some(enabled) = state.popups_before {
         match write_popups(port, enabled).await {
             Ok(()) => {
-                state.popups_before = None;
+                popups_done = true;
                 restored += 1;
             }
             Err(e) => error = error.or(Some(e)),
         }
     }
-    state.save(state_path).map_err(|e| e.to_string())?;
+    State::update(state_path, |now| {
+        now.launch_flags_before
+            .retain(|app, _| !apps_done.contains(app));
+        if popups_done {
+            now.popups_before = None;
+        }
+    })
+    .map_err(|e| e.to_string())?;
     Ok((restored, error))
 }
 

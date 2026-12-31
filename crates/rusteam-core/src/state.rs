@@ -75,6 +75,15 @@ impl State {
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
         write_atomic(path, &toml::to_string_pretty(self)?)
     }
+
+    /// Load, change and save as one step, so concurrent writers cannot drop each other's entries.
+    pub fn update(path: &Path, change: impl FnOnce(&mut Self)) -> Result<(), ConfigError> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = Self::load(path)?;
+        change(&mut state);
+        state.save(path)
+    }
 }
 
 /// Is the content itself unusable (invalid TOML or not UTF-8), as opposed to the file being

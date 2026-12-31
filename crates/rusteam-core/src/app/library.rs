@@ -266,30 +266,35 @@ impl App {
             return Err("no_series_selected".to_string());
         }
         let path = State::path_next_to(&self.config_path);
-        let mut state = State::load(&path).map_err(|e| e.to_string())?;
+        let state = State::load(&path).map_err(|e| e.to_string())?;
         let script = series::apply_script(&selected, &state.series_collections);
         let made = eval_in_steam_ui(self.port, &script)
             .await
             .map_err(|e| e.to_string())?;
         let made: Vec<String> = serde_json::from_value(made).map_err(|e| e.to_string())?;
-        for id in &made {
-            if !state.series_collections.contains(id) {
-                state.series_collections.push(id.clone());
+        State::update(&path, |state| {
+            for id in &made {
+                if !state.series_collections.contains(id) {
+                    state.series_collections.push(id.clone());
+                }
             }
-        }
-        state.save(&path).map_err(|e| e.to_string())?;
+        })
+        .map_err(|e| e.to_string())?;
         Ok(json!({ "collections": made.len() }))
     }
 
     async fn series_remove(&self) -> Reply {
         let path = State::path_next_to(&self.config_path);
-        let mut state = State::load(&path).map_err(|e| e.to_string())?;
+        let state = State::load(&path).map_err(|e| e.to_string())?;
         let script = series::remove_script(&state.series_collections);
         let removed = eval_in_steam_ui(self.port, &script)
             .await
             .map_err(|e| e.to_string())?;
-        state.series_collections.clear();
-        state.save(&path).map_err(|e| e.to_string())?;
+        State::update(&path, |now| {
+            now.series_collections
+                .retain(|id| !state.series_collections.contains(id));
+        })
+        .map_err(|e| e.to_string())?;
         Ok(json!({ "removed": removed }))
     }
 }

@@ -204,8 +204,17 @@ impl App {
             .map(|dir| saves::list_backups(dir, app_id))
             .unwrap_or_default();
         let all_bytes = backup_dir.as_deref().map_or(0, saves::folder_size);
+        let backup = json!({
+            "dir": backup_dir,
+            "auto": self.config().backup.auto,
+            "items": backups,
+            "prune": self.config().backup.prune,
+            "keep": keep,
+            "all_bytes": all_bytes,
+        });
+        // The backup settings are global, so they are shown for games without wiki data too.
         let Some((info, locations)) = result else {
-            return Ok(json!({ "found": false }));
+            return Ok(json!({ "found": false, "backup": backup }));
         };
         Ok(json!({
             "found": true,
@@ -214,14 +223,7 @@ impl App {
             "page_url": info.page_url(),
             "video": info.video,
             "saves": locations,
-            "backup": {
-                "dir": backup_dir,
-                "auto": self.config().backup.auto,
-                "items": backups,
-                "prune": self.config().backup.prune,
-                "keep": keep,
-                "all_bytes": all_bytes,
-            },
+            "backup": backup,
         }))
     }
 
@@ -264,15 +266,16 @@ impl App {
         keep: usize,
     ) -> Result<(), ConfigError> {
         let state_path = State::path_next_to(&self.config_path);
-        let mut state = State::load(&state_path)?;
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        state.backups.insert(name.into_owned());
-        if self.config().backup.prune {
-            for old in saves::prune(app_id, dir, keep, |name| state.backups.contains(name)) {
-                state.backups.remove(&old);
+        let prune = self.config().backup.prune;
+        State::update(&state_path, |state| {
+            state.backups.insert(name.into_owned());
+            if prune {
+                for old in saves::prune(app_id, dir, keep, |name| state.backups.contains(name)) {
+                    state.backups.remove(&old);
+                }
             }
-        }
-        state.save(&state_path)
+        })
     }
 
     fn set_backup_keep(&self, args: &Value) -> Reply {

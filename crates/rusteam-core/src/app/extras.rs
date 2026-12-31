@@ -198,9 +198,7 @@ impl App {
     /// Writes the previous value to `state.toml` before Steam is changed, for `cleanup`.
     fn remember(&self, record: impl FnOnce(&mut State)) -> Result<(), String> {
         let path = State::path_next_to(&self.config_path);
-        let mut state = State::load(&path).map_err(|e| e.to_string())?;
-        record(&mut state);
-        state.save(&path).map_err(|e| e.to_string())
+        State::update(&path, record).map_err(|e| e.to_string())
     }
 
     async fn restore_steam_settings(&self) -> Reply {
