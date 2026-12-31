@@ -9,6 +9,7 @@
 //! 3. Deletes the "Series: ..." collections RuSteam created.
 //! 4. Removes the "start with Windows" registry value.
 //! 5. Removes the debug flag file **only if RuSteam created it**.
+//! 6. Puts back launch options and the news popup setting the panel changed.
 //!
 //! Custom artwork applied through Steam's own API is stored by Steam itself and is not tracked by
 //! RuSteam; clear it from the game's "Game Tools > Artwork" tab before uninstalling if you want it gone.
@@ -21,7 +22,7 @@ use crate::config::Config;
 use crate::state::State;
 use crate::steam::flag::{self, DisableOutcome};
 use crate::steam::SteamInstall;
-use crate::{autostart, freezer, series};
+use crate::{autostart, freezer, series, steam_settings};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
@@ -40,6 +41,27 @@ fn failed(name: &'static str, text: impl ToString) -> Step {
     Step {
         name,
         outcome: Err(text.to_string()),
+    }
+}
+
+async fn restore_settings(state_path: &Path, port: u16, steam_online: bool) -> Step {
+    const NAME: &str = "Steam settings";
+    let changed = State::load(state_path)
+        .map(|state| steam_settings::has_changes(&state))
+        .unwrap_or(false);
+    if !changed {
+        return ok(NAME, "no launch option or popup setting to restore");
+    }
+    if !steam_online {
+        return ok(
+            NAME,
+            "not restored (Steam is not reachable): launch options and news popups stay as the panel set them; start Steam and run `rusteam-core cleanup` again",
+        );
+    }
+    match steam_settings::restore(port, state_path).await {
+        Ok((n, None)) => ok(NAME, format!("restored {n} setting(s)")),
+        Ok((n, Some(e))) => failed(NAME, format!("restored {n}, the rest failed: {e}")),
+        Err(e) => failed(NAME, e),
     }
 }
 
@@ -90,6 +112,8 @@ pub async fn run(
             "skipped (Steam is not reachable); remove them from the RuSteam panel if you want them gone",
         )
     });
+
+    steps.push(restore_settings(state_path, port, steam_online).await);
 
     steps.push(match exe {
         Some(exe) if autostart::is_enabled() => match autostart::set(false, exe) {

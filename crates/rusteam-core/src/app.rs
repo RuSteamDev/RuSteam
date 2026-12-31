@@ -267,6 +267,8 @@ impl App {
             "language": config.ui.language_or_default(),
             "update_check": config.updates.check,
             "hide_whats_new": config.ui.hide_whats_new,
+            "show_hltb": config.ui.show_hltb,
+            "show_fps": config.ui.show_fps,
             "shortcuts": if config.shortcuts.enabled { json!({
                 "panel": config.shortcuts.panel,
                 "potato_mode": config.shortcuts.potato_mode,
@@ -316,6 +318,8 @@ impl App {
                 "trim_when_hidden" => config.performance.trim_when_hidden = value,
                 "update_check" => config.updates.check = value,
                 "hide_whats_new" => config.ui.hide_whats_new = value,
+                "show_hltb" => config.ui.show_hltb = value,
+                "show_fps" => config.ui.show_fps = value,
                 other => return Err(format!("unknown setting: {other}")),
             }
             Ok(config.performance.clone())

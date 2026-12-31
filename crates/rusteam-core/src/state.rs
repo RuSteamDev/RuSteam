@@ -4,6 +4,7 @@
 //! For now the only purpose is: did RuSteam create the debug flag file? If it
 //! didn't, RuSteam never deletes that file.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,11 @@ pub struct State {
     pub onboarding_shown: bool,
     /// IDs of the series collections RuSteam created; no other collection is ever changed or deleted.
     pub series_collections: Vec<String>,
+    /// Steam's news popups setting before the panel first changed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub popups_before: Option<bool>,
+    /// Launch flags the panel changed: app ID -> flag -> was it set before the first change.
+    pub launch_flags_before: BTreeMap<String, BTreeMap<String, bool>>,
 }
 
 impl State {
@@ -100,6 +106,7 @@ mod tests {
             autostart_asked: true,
             onboarding_shown: true,
             series_collections: vec!["uc-1".to_string()],
+            ..State::default()
         };
         state.save(&path).unwrap();
         assert_eq!(State::load(&path).unwrap(), state);

@@ -18,6 +18,7 @@ use thiserror::Error;
 
 use crate::net::{self, NetError};
 
+const STORE_URL: &str = "https://store.steampowered.com/api/appdetails";
 pub const API_URL: &str = "https://www.pcgamingwiki.com/w/api.php";
 pub const ALLOWED_HOSTS: &[&str] = &["pcgamingwiki.com"];
 const MAX_WIKITEXT_BYTES: usize = 3 * 1024 * 1024;
@@ -88,6 +89,8 @@ pub struct GameInfo {
     /// Windows save locations: raw PCGW paths (placeholders unresolved).
     pub save_paths: Vec<String>,
     pub config_paths: Vec<String>,
+    #[serde(default)]
+    pub engine: Option<String>,
     /// When it was cached (UNIX seconds).
     pub fetched_at: u64,
 }
@@ -354,12 +357,20 @@ fn split_top_level(s: &str) -> Vec<String> {
     parts
 }
 
+/// The first engine listed in the infobox.
+fn parse_engine(wikitext: &str) -> Option<String> {
+    let (_, rest) = wikitext.split_once("{{Infobox game/row/engine|")?;
+    let name = rest.split(['|', '}']).next()?.trim();
+    (!name.is_empty()).then(|| name.to_string())
+}
+
 pub fn parse_game_info(page: &str, wikitext: &str, now: SystemTime) -> GameInfo {
     GameInfo {
         page: page.to_string(),
         video: parse_video(wikitext),
         save_paths: game_data_paths(wikitext, "saves"),
         config_paths: game_data_paths(wikitext, "config"),
+        engine: parse_engine(wikitext),
         fetched_at: now
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
@@ -429,13 +440,49 @@ pub fn fetch_wikitext(agent: &ureq::Agent, base: &str, page: &str) -> Result<Str
         .ok_or(PcgwError::BadResponse("no wikitext"))
 }
 
+/// Is this the page of `app_id`, according to its infobox?
+fn is_page_of(wikitext: &str, app_id: u32) -> bool {
+    wikitext.lines().any(|line| {
+        line.split_once('=').is_some_and(|(key, value)| {
+            key.trim() == "|steam appid" && value.trim() == app_id.to_string()
+        })
+    })
+}
+
+/// The wiki's ID lookup misses some games that do have a page (Euro Truck Simulator 2). Those are
+/// found by their Steam name, and accepted only if the page names the same app ID.
+fn find_by_name(
+    agent: &ureq::Agent,
+    base: &str,
+    store: &str,
+    app_id: u32,
+) -> Option<(String, String)> {
+    let url = format!("{store}?appids={app_id}&filters=basic");
+    let body = net::get_limited(agent, &url, None, 256 * 1024).ok()?;
+    let value: Value = serde_json::from_slice(&body).ok()?;
+    let name = value.get(app_id.to_string())?.pointer("/data/name")?;
+    let page = name.as_str()?.replace(['™', '®'], "").trim().to_string();
+    let wikitext = fetch_wikitext(agent, base, &page).ok()?;
+    is_page_of(&wikitext, app_id).then_some((page, wikitext))
+}
+
 /// Fetches the game info from the network. Returns `Ok(None)` if there is no page.
-pub fn fetch_game_info(base: &str, app_id: u32) -> Result<Option<GameInfo>, PcgwError> {
+pub fn fetch_game_info(
+    base: &str,
+    store: &str,
+    app_id: u32,
+) -> Result<Option<GameInfo>, PcgwError> {
     let agent = net::agent();
-    let Some(page) = lookup_page(&agent, base, app_id)? else {
-        return Ok(None);
+    let (page, wikitext) = match lookup_page(&agent, base, app_id)? {
+        Some(page) => {
+            let wikitext = fetch_wikitext(&agent, base, &page)?;
+            (page, wikitext)
+        }
+        None => match find_by_name(&agent, base, store, app_id) {
+            Some(found) => found,
+            None => return Ok(None),
+        },
     };
-    let wikitext = fetch_wikitext(&agent, base, &page)?;
     Ok(Some(parse_game_info(&page, &wikitext, SystemTime::now())))
 }
 
@@ -443,6 +490,7 @@ pub fn fetch_game_info(base: &str, app_id: u32) -> Result<Option<GameInfo>, Pcgw
 pub struct Store {
     dir: std::path::PathBuf,
     base: String,
+    store: String,
 }
 
 impl Store {
@@ -450,12 +498,14 @@ impl Store {
         Self {
             dir,
             base: API_URL.to_string(),
+            store: STORE_URL.to_string(),
         }
     }
 
     #[cfg(test)]
     fn with_base(mut self, base: &str) -> Self {
         self.base = base.to_string();
+        self.store = format!("{base}-store");
         self
     }
 
@@ -469,7 +519,7 @@ impl Store {
         if let Some(cached) = self.read_fresh(app_id) {
             return Ok((!cached.page.is_empty()).then_some(cached));
         }
-        let fetched = fetch_game_info(&self.base, app_id)?;
+        let fetched = fetch_game_info(&self.base, &self.store, app_id)?;
         let to_store = fetched.clone().unwrap_or_else(|| GameInfo {
             fetched_at: SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -501,6 +551,13 @@ impl Store {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_first_listed_engine_is_read() {
+        let text = "|engines = {{Infobox game/row/engine|Unity|name=Unity 2022}} {{Infobox game/row/engine|RAGE}}";
+        assert_eq!(super::parse_engine(text).as_deref(), Some("Unity"));
+        assert_eq!(super::parse_engine("|engines = "), None);
+    }
+
     use super::*;
     use crate::net::testing::serve;
 
@@ -628,7 +685,11 @@ mod tests {
             200,
             br#"{"idlookup":[{"title":{"Page":" "}}]}"#.to_vec(),
         )]);
-        assert!(fetch_game_info(&format!("{base}/a"), 1).unwrap().is_none());
+        assert!(
+            fetch_game_info(&format!("{base}/a"), &format!("{base}/store"), 1)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -642,10 +703,14 @@ mod tests {
             ),
         ]);
         assert!(matches!(
-            fetch_game_info(&format!("{base}/a"), 1),
+            fetch_game_info(&format!("{base}/a"), &format!("{base}/store"), 1),
             Err(PcgwError::BadResponse(_))
         ));
-        assert!(fetch_game_info(&format!("{base}/b"), 1).unwrap().is_none());
+        assert!(
+            fetch_game_info(&format!("{base}/b"), &format!("{base}/store"), 1)
+                .unwrap()
+                .is_none()
+        );
         assert!(parse_video("{{Video\n|fov = \u{e9}\u{4e2d}{{").is_empty());
         let _ = parse_game_info(
             "x",
@@ -674,7 +739,7 @@ mod tests {
             ("/api?action=idlookup", 200, lookup),
             ("/api?action=parse", 200, parse),
         ]);
-        let info = fetch_game_info(&format!("{base}/api"), 413150)
+        let info = fetch_game_info(&format!("{base}/api"), &format!("{base}/store"), 413150)
             .unwrap()
             .unwrap();
         assert_eq!(info.page, "Stardew Valley");
@@ -721,10 +786,22 @@ mod tests {
             ("/a?action=idlookup", 200, br#"{"idlookup":[]}"#.to_vec()),
             ("/b?action=idlookup", 429, b"{}".to_vec()),
         ]);
-        assert!(fetch_game_info(&format!("{base}/a"), 1).unwrap().is_none());
+        assert!(
+            fetch_game_info(&format!("{base}/a"), &format!("{base}/store"), 1)
+                .unwrap()
+                .is_none()
+        );
         assert!(matches!(
-            fetch_game_info(&format!("{base}/b"), 1),
+            fetch_game_info(&format!("{base}/b"), &format!("{base}/store"), 1),
             Err(PcgwError::Net(NetError::Status { status: 429 }))
         ));
+    }
+
+    #[test]
+    fn a_page_is_recognised_by_its_own_app_id_only() {
+        let text = "|steam appid  = 227300\n|steam appid side = 227310, 231120";
+        assert!(is_page_of(text, 227300));
+        assert!(!is_page_of(text, 227310));
+        assert!(!is_page_of(text, 22730));
     }
 }

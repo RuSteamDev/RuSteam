@@ -5,7 +5,7 @@
   if (window.__rusteamUi && window.__rusteamUi.version === VERSION) return;
   if (window.__rusteamUi && window.__rusteamUi.destroy) window.__rusteamUi.destroy();
   /* Remove leftovers (panel, style, and the tab of RuSteam 0.1.1 and older) from a previous RuSteam that exited abruptly. */
-  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-dice, #rusteam-dice-menu, #rusteam-ac, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
+  const removeStale = () => document.querySelectorAll('#rusteam-tab, #rusteam-panel, #rusteam-ui-style, #rusteam-banner, #rusteam-dice, #rusteam-dice-menu, #rusteam-ac, .rusteam-extra, #rusteam-modal, #rusteam-onboard, #rusteam-toast, #rusteam-update, .rs-ctx').forEach((e) => e.remove());
   removeStale();
   const ui = (window.__rusteamUi = { seq: 0, pending: new Map(), version: VERSION });
   const cleanups = [];
@@ -103,6 +103,13 @@
   #rusteam-panel input.rs-combo { width: 130px; text-align: center; background: #0e141b; color: #dcdedf; border: 1px solid #3d4450; padding: 5px 7px; border-radius: 2px; }
   #rusteam-ac { position: fixed; left: 150px; bottom: 12px; z-index: 2147482000; background: #1b2838;
     color: #ffc82c; border: 1px solid #ffc82c; border-radius: 3px; padding: 3px 10px; font: 12px "Motiva Sans", Arial, sans-serif; pointer-events: none; }
+  .rusteam-extra { display: flex; align-self: flex-start; align-items: center; height: 46px; gap: 24px; margin-left: 24px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; line-height: 15px; }
+  .rusteam-extra > div { min-width: 0; overflow: hidden; }
+  .rusteam-extra b, .rusteam-extra span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .rusteam-extra span { opacity: .65; }
+  .rusteam-extra span.rs-st-yes, .rusteam-extra span.rs-st-likely { opacity: 1; color: #8fd18f; }
+  .rusteam-extra span.rs-st-borderline { opacity: 1; color: #ffc82c; }
+  .rusteam-extra span.rs-st-no { opacity: 1; color: #ff6b6b; }
   #rusteam-dice { flex: none; width: 20px; height: 20px; padding: 0; margin-right: 8px; border: 0; background: none; color: #8f98a0; cursor: pointer; }
   #rusteam-dice:hover, #rusteam-dice:focus-visible { color: #fff; }
   #rusteam-dice svg { display: block; width: 100%; height: 100%; }
@@ -708,12 +715,25 @@
 
     let popups = null;
     try { popups = await call('popups'); } catch (e) { /* Steam did not report the setting */ }
+    const popupsRow = popups ? switchRow(t('popups'), t('popups_desc'), !popups.enabled, (hidden) => call('set_popups', { value: !hidden })) : null;
+    const restoreNote = note();
     const hideCard = section(t('card_hide'),
       switchRow(t('hide_new'), t('hide_new_desc'), settings.hide_whats_new, async (value) => {
         await call('set_setting', { key: 'hide_whats_new', value });
         hideWhatsNew(value);
       }),
-      popups ? switchRow(t('popups'), t('popups_desc'), !popups.enabled, (hidden) => call('set_popups', { value: !hidden })) : null);
+      popupsRow, h('div', { class: 'rs-desc' }, t('restore_desc')), buttonRow(
+        actionButton(t('restore'), restoreNote, async (out) => {
+          const r = await call('restore_steam_settings');
+          out.textContent = r.restored ? t('restore_done', { n: r.restored }) : t('restore_none');
+          if (popupsRow) popupsRow.querySelector('input').checked = !(await call('popups')).enabled;
+        })), restoreNote);
+
+    const extraSwitch = (key, label) => switchRow(t(label), t(label + '_desc'), settings[key], async (value) => {
+      await call('set_setting', { key, value });
+      resetGameExtras();
+    });
+    const dataCard = section(t('card_data'), extraSwitch('show_hltb', 'hltb'), extraSwitch('show_fps', 'fps'));
 
     const transferNote = note();
     const transferCard = section(t('card_transfer'), h('div', { class: 'rs-desc' }, t('tx_desc')), buttonRow(
@@ -736,7 +756,7 @@
       ['general', 'nav_general', [languageCard(), statusCard, hideCard, updatesCard, shortcutsCard, transferCard, feedbackCard]],
       ['themes', 'nav_themes', [interfaceCard, themeCard]],
       ['perf', 'nav_perf', [perfCard, memBox, downloadCard, launchCard]],
-      ['library', 'nav_library', [randomCard, seriesCard]],
+      ['library', 'nav_library', [randomCard, seriesCard, dataCard]],
     ];
     const buttons = [];
     const grids = [];

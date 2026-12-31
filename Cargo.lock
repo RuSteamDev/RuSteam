@@ -1997,7 +1997,7 @@ dependencies = [
 
 [[package]]
 name = "rusteam-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "directories",
@@ -2024,7 +2024,7 @@ dependencies = [
 
 [[package]]
 name = "rusteam-injector"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64",
  "futures-util",
@@ -2038,7 +2038,7 @@ dependencies = [
 
 [[package]]
 name = "rusteam-installer"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "directories",

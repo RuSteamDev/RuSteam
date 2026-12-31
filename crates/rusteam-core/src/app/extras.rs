@@ -8,21 +8,24 @@ use rusteam_injector::art;
 use serde_json::{json, Value};
 
 use super::App;
-use crate::anticheat;
 use crate::config::ShortcutsConfig;
-use crate::transfer;
+use crate::engine::{self, Engine};
+use crate::state::State;
+use crate::{anticheat, fps, hltb, pcgw, steam_settings, transfer};
 
 type Reply = Result<Value, String>;
 
 /// The only launch options the panel can add or remove.
-const LAUNCH_FLAGS: &[&str] = &[
-    "-novid",
-    "-console",
-    "-windowed",
-    "-noborder",
-    "-fullscreen",
-    "-nojoy",
-];
+fn all_flags() -> impl Iterator<Item = &'static str> {
+    [
+        Some(Engine::Source),
+        Some(Engine::Unity),
+        Some(Engine::Unreal),
+    ]
+    .into_iter()
+    .flat_map(engine::launch_flags)
+    .copied()
+}
 
 fn app_id(args: &Value) -> Result<u32, String> {
     args.get("app_id")
@@ -30,27 +33,6 @@ fn app_id(args: &Value) -> Result<u32, String> {
         .and_then(|id| u32::try_from(id).ok())
         .filter(|id| *id > 0)
         .ok_or_else(|| "invalid game ID (app_id)".to_string())
-}
-
-/// `options` with `flag` added or removed; everything else is kept byte for byte.
-fn with_flag(options: &str, flag: &str, on: bool) -> String {
-    let present = options.split(' ').any(|t| t == flag);
-    match (on, present) {
-        (true, false) => format!("{options} {flag}").trim().to_string(),
-        (false, true) => {
-            let kept: Vec<&str> = options.split(' ').filter(|t| *t != flag).collect();
-            kept.join(" ").trim().to_string()
-        }
-        _ => options.to_string(),
-    }
-}
-
-fn read_launch_script(app_id: u32) -> String {
-    format!(
-        "new Promise((res) => {{ let h; const done = (v) => {{ res(v); setTimeout(() => h && h.unregister(), 0); }}; \
-         h = SteamClient.Apps.RegisterForAppDetails({app_id}, (d) => done(typeof d.strLaunchOptions === 'string' ? d.strLaunchOptions : null)); \
-         setTimeout(() => done(null), 3000); }})"
-    )
 }
 
 fn random_script(mode: &str) -> Option<String> {
@@ -131,6 +113,8 @@ impl App {
             "popups" => self.popups().await,
             "set_popups" => self.set_popups(&args).await,
             "anticheat" => self.anticheat_badge(&args).await,
+            "game_extras" => self.game_extras(&args).await,
+            "restore_steam_settings" => self.restore_steam_settings().await,
             "export_settings" => self.export_settings().await,
             "import_settings" => self.import_settings().await,
             "update_install" => self.update_install().await,
@@ -164,22 +148,32 @@ impl App {
         Ok(json!({ "game": game }))
     }
 
-    async fn read_launch_options(&self, app_id: u32) -> Result<String, String> {
-        // An unreadable value must never be treated as empty: writing would erase the user's options.
-        self.steam_eval(&read_launch_script(app_id))
-            .await?
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| "launch_unreadable".to_string())
-    }
-
     async fn launch_options(&self, args: &Value) -> Reply {
-        let current = self.read_launch_options(app_id(args)?).await?;
-        let flags: Vec<Value> = LAUNCH_FLAGS
+        let app_id = app_id(args)?;
+        let current = steam_settings::read_launch_options(self.port, app_id).await?;
+        let steam = self.steam.clone();
+        let wiki = pcgw::Store::new(self.cache_dir().join("pcgw"));
+        // The game folder first; PCGamingWiki covers games that are not installed.
+        let engine = tokio::task::spawn_blocking(move || {
+            anticheat::find_install_dir(&steam, app_id)
+                .and_then(|dir| engine::detect(&dir))
+                .or_else(|| Engine::from_name(&wiki.get(app_id).ok()??.engine?))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let is_set = |flag: &str| current.split(' ').any(|t| t == flag);
+        let mut shown = engine::launch_flags(engine).to_vec();
+        // A flag that is already set stays visible, so it can always be removed.
+        for flag in all_flags() {
+            if is_set(flag) && !shown.contains(&flag) {
+                shown.push(flag);
+            }
+        }
+        let flags: Vec<Value> = shown
             .iter()
-            .map(|flag| json!({ "flag": flag, "on": current.split(' ').any(|t| t == *flag) }))
+            .map(|flag| json!({ "flag": flag, "on": is_set(flag) }))
             .collect();
-        Ok(json!({ "options": current, "flags": flags }))
+        Ok(json!({ "options": current, "flags": flags, "engine": engine.map(Engine::name) }))
     }
 
     async fn set_launch_option(&self, args: &Value) -> Reply {
@@ -187,19 +181,58 @@ impl App {
         let flag = args
             .get("flag")
             .and_then(Value::as_str)
-            .filter(|f| LAUNCH_FLAGS.contains(f))
+            .filter(|f| all_flags().any(|known| known == *f))
             .ok_or("unknown launch option")?;
         let on = args
             .get("value")
             .and_then(Value::as_bool)
             .ok_or("missing value")?;
-        let updated = with_flag(&self.read_launch_options(app_id).await?, flag, on);
-        let quoted = Value::from(updated.as_str()).to_string();
-        self.steam_eval(&format!(
-            "SteamClient.Apps.SetAppLaunchOptions({app_id}, {quoted})"
-        ))
-        .await?;
+        let current = steam_settings::read_launch_options(self.port, app_id).await?;
+        let was_on = current.split(' ').any(|t| t == flag);
+        self.remember(|state| steam_settings::remember_flag(state, app_id, flag, was_on, on))?;
+        let updated = steam_settings::with_flag(&current, flag, on);
+        steam_settings::write_launch_options(self.port, app_id, &updated).await?;
         Ok(json!({ "options": updated }))
+    }
+
+    /// Writes the previous value to `state.toml` before Steam is changed, for `cleanup`.
+    fn remember(&self, record: impl FnOnce(&mut State)) -> Result<(), String> {
+        let path = State::path_next_to(&self.config_path);
+        let mut state = State::load(&path).map_err(|e| e.to_string())?;
+        record(&mut state);
+        state.save(&path).map_err(|e| e.to_string())
+    }
+
+    async fn restore_steam_settings(&self) -> Reply {
+        let path = State::path_next_to(&self.config_path);
+        match steam_settings::restore(self.port, &path).await? {
+            (restored, None) => Ok(json!({ "restored": restored })),
+            (_, Some(error)) => Err(error),
+        }
+    }
+
+    /// HowLongToBeat times and the FPS estimate, each only if the user turned it on.
+    async fn game_extras(&self, args: &Value) -> Reply {
+        let app_id = app_id(args)?;
+        let (show_hltb, show_fps) = {
+            let config = self.config();
+            (config.ui.show_hltb, config.ui.show_fps)
+        };
+        let name = if show_hltb {
+            let script = format!("appStore.GetAppOverviewByAppID({app_id})?.display_name ?? null");
+            let value = self.steam_eval(&script).await.unwrap_or_default();
+            value.as_str().map(str::to_string)
+        } else {
+            None
+        };
+        let cache = self.config_path.with_file_name("hltb.json");
+        tokio::task::spawn_blocking(move || {
+            let hltb = name.and_then(|name| hltb::lookup(&name, &cache));
+            let fps = show_fps.then(|| fps::estimate(app_id)).flatten();
+            json!({ "hltb": hltb, "fps": fps })
+        })
+        .await
+        .map_err(|e| e.to_string())
     }
 
     /// Steam's own "news and special offers" popups setting.
@@ -216,10 +249,9 @@ impl App {
             .get("value")
             .and_then(Value::as_bool)
             .ok_or("missing value")?;
-        self.steam_eval(&format!(
-            "settingsStore.GetClientSetting('enable_marketing_messages')[1]({value})"
-        ))
-        .await?;
+        let was = self.popups().await?["enabled"] == true;
+        self.remember(|state| steam_settings::remember_popups(state, was, value))?;
+        steam_settings::write_popups(self.port, value).await?;
         Ok(json!({ "enabled": value }))
     }
 
@@ -317,17 +349,6 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn launch_flags_keep_the_rest_of_the_options() {
-        let own = "DXVK=1 %command% -w \"a  b\"";
-        let added = with_flag(own, "-novid", true);
-        assert_eq!(added, format!("{own} -novid"));
-        assert_eq!(with_flag(&added, "-novid", true), added);
-        assert_eq!(with_flag(&added, "-novid", false), own);
-        assert_eq!(with_flag("", "-console", true), "-console");
-        assert_eq!(with_flag("-consoles", "-console", false), "-consoles");
-    }
 
     #[test]
     fn shortcuts_are_validated_and_stay_unique() {
