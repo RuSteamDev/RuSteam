@@ -69,6 +69,59 @@
     document.body.append(acBadge);
   }
 
+  /* HowLongToBeat times and the FPS estimate, in the free space of the game page's play bar. The Rust side
+     answers only what the user turned on. */
+  let extraData = null;
+  let extraApp = null;
+  const gameExtras = new Map();
+  const hideExtras = () => { extraData = null; document.querySelectorAll('.rusteam-extra').forEach((e) => e.remove()); };
+  function resetGameExtras() { gameExtras.clear(); extraApp = null; hideExtras(); }
+  async function showExtras(appId) {
+    if (appId === extraApp) return;
+    extraApp = appId;
+    hideExtras();
+    if (!appId) return;
+    try {
+      if (!gameExtras.has(appId)) gameExtras.set(appId, await call('game_extras', { app_id: appId }));
+    } catch (e) { extraApp = null; return; }
+    if (extraApp !== appId) return;
+    extraData = gameExtras.get(appId);
+    mountExtras();
+  }
+
+  function extraBlock(title, value, hint, note, noteClass) {
+    return h('div', { title: hint }, h('b', null, title), h('span', null, value), note ? h('span', { class: noteClass }, note) : null);
+  }
+
+  function extraBox() {
+    const { hltb, fps } = extraData;
+    const hours = (v) => (v ? t('hours', { n: v }) : '?');
+    const speed = (v) => (v > 240 ? '240+' : v ? '~' + v : '?');
+    const kids = [];
+    if (hltb) {
+      const text = t('hltb_badge', { main: hours(hltb.main), extra: hours(hltb.extra), complete: hours(hltb.complete) });
+      kids.push(extraBlock('HOWLONGTOBEAT', text, text));
+    }
+    if (fps) {
+      const text = t('fps_badge', { low: speed(fps.low), high: speed(fps.high) });
+      const known = ['yes', 'likely', 'borderline', 'no'].includes(fps.status);
+      kids.push(extraBlock(t('fps_title'), text, t('fps_hint', { gpu: fps.gpu.toUpperCase() }),
+        known ? t('fps_st_' + fps.status) : null, 'rs-st-' + fps.status));
+    }
+    return h('div', { class: 'rusteam-extra' }, ...kids);
+  }
+
+  /* React redraws the play bar at will, so this runs on every tick. Class names are build hashes and are
+     not matched: the bar is the wide flex row holding Steam's own tooltip panels. */
+  function mountExtras() {
+    if (!extraData || (!extraData.hltb && !extraData.fps)) return;
+    for (const panel of document.querySelectorAll('.tool-tip-source > .Panel')) {
+      const row = panel.parentElement.parentElement.parentElement;
+      if (row.clientWidth < 400 || row.querySelector(':scope > .rusteam-extra') || getComputedStyle(row).display !== 'flex') continue;
+      row.append(extraBox());
+    }
+  }
+
   /* The Steam app id of the page that is open right now. The Rust side reads it from Steam's own page
      URLs (library: /library/app/ID, store: /app/ID), which is exact and independent of timing, artwork,
      game type or what happens to be on screen. */
@@ -83,6 +136,8 @@
     }
     gameTickBusy = false;
     showAcBadge(currentApp);
+    showExtras(currentApp);
+    mountExtras();
   }
 
   function startGameTools() {
@@ -94,6 +149,7 @@
     if (gameTimer) { clearInterval(gameTimer); gameTimer = null; }
     closeModal();
     hideAcBadge();
+    hideExtras();
     document.querySelectorAll('#rusteam-modal, .rs-ctx').forEach((e) => e.remove());
   }
 
@@ -289,7 +345,7 @@
       });
       return h('label', { class: 'rs-row2' }, box, f.flag);
     });
-    setKids(root, h('div', { class: 'rs-desc' }, t('lo_desc')), ...rows, current, msg);
+    setKids(root, h('div', { class: 'rs-desc' }, t('lo_desc')), h('div', { class: 'rs-desc' }, r.engine ? t('lo_engine', { engine: r.engine }) : t('lo_generic')), ...rows, current, msg);
   }
 
   async function renderArt(root, appId, forceKey) {

@@ -114,6 +114,7 @@ The settings panel opens in its own Steam window from **Steam → RuSteam**, wit
 | **Game Tools window** on every library and store game page (technical info, saves, updates, artwork) | ✅ |
 | **SteamGridDB artwork**: search and apply covers, heroes and logos with your own free API key | ✅ |
 | **PCGamingWiki card**: widescreen, 21:9, FOV, 60/120 FPS cap and more | ✅ |
+| **Estimated FPS and HowLongToBeat times** on the library game page (opt-in, third-party data) | ✅ |
 | **Save tools**: open the save folder, back up and restore saves as zip files to any folder (D:\, OneDrive, ...) | ✅ |
 | Automatic backup when a game closes | ✅ |
 | **Sleep Mode**: limits the Steam interface's physical memory while a game runs (physical RAM ≈ 480 → ≈ 90 MB in tests) | ✅ |

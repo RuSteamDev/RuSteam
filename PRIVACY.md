@@ -27,6 +27,8 @@ to that service.
 | PCGamingWiki (`pcgamingwiki.com`) | When you open a game tools feature that needs game data, and for save backups, including automatic backups if you enabled them. | The Steam app ID or wiki page name of the game. |
 | Steam Store (`store.steampowered.com`) | When you freeze a game's updates or restore its saves, and when a game starts while Sleep Mode is on. Cached for a week. | The Steam app ID of the game. |
 | SteamGridDB (`steamgriddb.com` and its subdomains) | When you add your API key or search for and apply artwork. | Your API key, the Steam app ID and the artwork you pick. |
+| HowLongToBeat (`howlongtobeat.com`) | Only if you turn on **HowLongToBeat times**, when a game is open. Cached for 30 days. | The game's name. |
+| doesitrun (`doesitrun.com`) | Only if you turn on **FPS estimate**, when a game is open. | The Steam app ID and this PC's CPU, graphics card and RAM size. |
 
 Links you open (release notes, feedback, wiki pages) open in your web browser. The feedback link pre-fills the RuSteam
 version and your Windows version on GitHub; nothing is submitted unless you submit it.

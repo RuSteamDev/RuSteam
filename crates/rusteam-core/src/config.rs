@@ -170,6 +170,10 @@ pub struct UiConfig {
     pub language: String,
     /// Hides the "What's New" shelf on the library home page.
     pub hide_whats_new: bool,
+    /// Sends the game's name to howlongtobeat.com.
+    pub show_hltb: bool,
+    /// Sends the app ID and this PC's CPU, GPU and RAM to doesitrun.com.
+    pub show_fps: bool,
 }
 
 /// Languages the Steam-side interface is translated into.
@@ -193,6 +197,8 @@ impl Default for UiConfig {
             enabled: true,
             language: DEFAULT_LANGUAGE.to_string(),
             hide_whats_new: false,
+            show_hltb: false,
+            show_fps: false,
         }
     }
 }

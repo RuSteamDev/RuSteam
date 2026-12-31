@@ -152,7 +152,7 @@ impl App {
         Ok(json!({ "app_id": app_id }))
     }
 
-    fn cache_dir(&self) -> PathBuf {
+    pub(super) fn cache_dir(&self) -> PathBuf {
         self.config_path.with_file_name("cache")
     }
 

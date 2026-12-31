@@ -31,6 +31,8 @@ credited here out of respect for their copyright.
   locally (the limit of at most 60 requests per minute is respected).
 - **[SteamGridDB](https://www.steamgriddb.com/)** — artwork search/download. Each user enters their own free API
   key; the key is stored only on the user's computer. The artwork belongs to its artists.
+- **[HowLongToBeat](https://howlongtobeat.com/)** — completion times submitted by its users (opt-in, cached).
+- **[doesitrun](https://doesitrun.com/)** — FPS estimates from its public API (opt-in).
 
 ## Libraries
 

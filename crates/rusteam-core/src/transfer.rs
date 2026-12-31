@@ -146,6 +146,8 @@ impl Bundle {
         config.performance = from.performance.clone();
         config.ui.language = from.ui.language_or_default().to_string();
         config.ui.hide_whats_new = from.ui.hide_whats_new;
+        config.ui.show_hltb = from.ui.show_hltb;
+        config.ui.show_fps = from.ui.show_fps;
         config.shortcuts = from.shortcuts.clone();
         config.downloads = from.downloads.clone();
         config.updates = from.updates.clone();

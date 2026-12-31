@@ -4,6 +4,20 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-31
+
+### Added
+- HowLongToBeat times in the game page's play bar (off by default).
+- Estimated low and high preset FPS and a minimum requirements note from doesitrun.com, not guaranteed (off by default).
+- A panel button that restores the Steam settings changed from the panel.
+
+### Fixed
+- Game info, saves and engine were missing for games PCGamingWiki's ID lookup misses, such as Euro Truck Simulator 2.
+
+### Changed
+- Launch option templates depend on the game's engine (Source, Unity, Unreal).
+- `cleanup` and uninstall put back the launch options and news popup setting the panel changed (changes made from this version on; Steam must be running).
+
 ## [0.2.1] - 2026-12-31
 
 ### Added
