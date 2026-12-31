@@ -112,8 +112,10 @@ pub struct BackupConfig {
     pub dir: Option<PathBuf>,
     /// Automatically back up saves when a game exits.
     pub auto: bool,
-    /// Number of backups to keep per game.
+    /// Number of backups to keep per game when `prune` is on.
     pub keep: u32,
+    /// Remove old backups beyond `keep`. Off by default: nothing is ever removed.
+    pub prune: bool,
 }
 
 impl Default for BackupConfig {
@@ -122,6 +124,7 @@ impl Default for BackupConfig {
             dir: None,
             auto: false,
             keep: 10,
+            prune: false,
         }
     }
 }

@@ -313,6 +313,7 @@ impl App {
                     }
                     config.backup.auto = value;
                 }
+                "backup_prune" => config.backup.prune = value,
                 "disable_gpu_compositing" => config.launch.disable_gpu_compositing = value,
                 "sleep_mode" => config.performance.sleep_mode = value,
                 "trim_when_hidden" => config.performance.trim_when_hidden = value,
@@ -656,6 +657,20 @@ mod tests {
             );
         }
         assert_eq!(app.config().performance, PerformanceConfig::default());
+    }
+
+    #[tokio::test]
+    async fn backup_keep_is_validated() {
+        let (_dir, app) = app_with(Config::default());
+        for args in [json!({ "keep": 0 }), json!({ "keep": 101 }), json!({})] {
+            assert!(app.dispatch("set_backup_keep", args).await.is_err());
+        }
+        app.dispatch("set_backup_keep", json!({ "keep": 3 }))
+            .await
+            .unwrap();
+        let saved = Config::load_or_create(&app.config_path).unwrap();
+        assert_eq!(saved.backup.keep, 3);
+        assert!(!saved.backup.prune);
     }
 
     #[tokio::test]

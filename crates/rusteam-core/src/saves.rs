@@ -537,21 +537,39 @@ pub fn create_backup(
     }
     fs::rename(&tmp_path, &final_path).map_err(io_err(&final_path))?;
     // Never prune the backup that was just written (`keep == 0` would otherwise delete it).
-    prune(app_id, dest_dir, keep.max(1));
+    prune(app_id, dest_dir, keep.max(1), |_| true);
     Ok(final_path)
 }
 
-/// Keeps the newest `keep` backups of this game. Only files that match RuSteam's naming pattern can be
-/// deleted.
-fn prune(app_id: u32, dir: &Path, keep: usize) {
-    let mut backups = list_backups(dir, app_id);
-    if backups.len() <= keep {
-        return;
-    }
-    backups.sort_by_key(|b| std::cmp::Reverse(b.created));
-    for old in backups.into_iter().skip(keep) {
-        let _ = fs::remove_file(old.path);
-    }
+/// Among this game's backups that `owned` accepts, keeps the newest `keep` and returns the names of the
+/// removed ones. Only files that match RuSteam's naming pattern can be deleted.
+pub fn prune(app_id: u32, dir: &Path, keep: usize, owned: impl Fn(&str) -> bool) -> Vec<String> {
+    list_backups(dir, app_id)
+        .into_iter()
+        .filter(|b| owned(&b.name))
+        .skip(keep)
+        .filter(|old| fs::remove_file(&old.path).is_ok())
+        .map(|old| old.name)
+        .collect()
+}
+
+/// Bytes used by all RuSteam-named backups in `dir`, including the `pre-restore` safety copies.
+pub fn folder_size(dir: &Path) -> u64 {
+    [dir.to_path_buf(), dir.join("pre-restore")]
+        .iter()
+        .filter_map(|d| fs::read_dir(d).ok())
+        .flat_map(|read| read.flatten())
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let app_id = name.split('_').next()?.parse().ok()?;
+            parse_backup_name(app_id, &name)?;
+            entry
+                .metadata()
+                .ok()
+                .filter(|m| m.is_file())
+                .map(|m| m.len())
+        })
+        .sum()
 }
 
 /// The game's backups, newest first.
@@ -978,6 +996,33 @@ mod tests {
         assert_eq!(left[0].created, 1_700_000_300);
         assert!(dest.join("user-note.txt").exists());
         assert!(dest.join("123_other-game.zip").exists());
+    }
+
+    #[test]
+    fn prune_removes_only_owned_backups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let names = [
+            "7_20250101-000000.zip",
+            "7_20250102-000000.zip",
+            "7_20250103-000000.zip",
+        ];
+        for name in names {
+            fs::write(tmp.path().join(name), "x").unwrap();
+        }
+        let owned = |name: &str| name != names[0];
+        assert_eq!(prune(7, tmp.path(), 1, owned), vec![names[1].to_string()]);
+        assert!(tmp.path().join(names[0]).exists());
+        assert!(tmp.path().join(names[2]).exists());
+    }
+
+    #[test]
+    fn folder_size_counts_only_backups() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join("pre-restore")).unwrap();
+        fs::write(tmp.path().join("7_20250101-000000.zip"), "123").unwrap();
+        fs::write(tmp.path().join("pre-restore/8_20250101-000000.zip"), "45").unwrap();
+        fs::write(tmp.path().join("holiday.zip"), "not ours").unwrap();
+        assert_eq!(folder_size(tmp.path()), 5);
     }
 
     #[test]

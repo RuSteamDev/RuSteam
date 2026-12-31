@@ -28,6 +28,8 @@ pub struct State {
     pub onboarding_shown: bool,
     /// IDs of the series collections RuSteam created; no other collection is ever changed or deleted.
     pub series_collections: Vec<String>,
+    /// File names of the save backups RuSteam created; only these are ever pruned.
+    pub backups: std::collections::BTreeSet<String>,
     /// Steam's news popups setting before the panel first changed it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub popups_before: Option<bool>,
