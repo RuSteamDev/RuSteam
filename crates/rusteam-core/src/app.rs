@@ -244,12 +244,12 @@ impl App {
     /// Reads (`done == false`) or sets (`done == true`) the one-time onboarding callout flag in `state.toml`.
     fn onboarding(&self, done: bool) -> BridgeResult {
         let path = State::path_next_to(&self.config_path);
-        let mut state = State::load(&path).map_err(|e| e.to_string())?;
+        let state = State::load(&path).map_err(|e| e.to_string())?;
         if done && !state.onboarding_shown {
-            state.onboarding_shown = true;
-            state.save(&path).map_err(|e| e.to_string())?;
+            State::update(&path, |state| state.onboarding_shown = true)
+                .map_err(|e| e.to_string())?;
         }
-        Ok(json!({ "shown": state.onboarding_shown }))
+        Ok(json!({ "shown": done || state.onboarding_shown }))
     }
 
     fn settings(&self) -> Value {
@@ -313,6 +313,7 @@ impl App {
                     }
                     config.backup.auto = value;
                 }
+                "backup_prune" => config.backup.prune = value,
                 "disable_gpu_compositing" => config.launch.disable_gpu_compositing = value,
                 "sleep_mode" => config.performance.sleep_mode = value,
                 "trim_when_hidden" => config.performance.trim_when_hidden = value,
@@ -656,6 +657,20 @@ mod tests {
             );
         }
         assert_eq!(app.config().performance, PerformanceConfig::default());
+    }
+
+    #[tokio::test]
+    async fn backup_keep_is_validated() {
+        let (_dir, app) = app_with(Config::default());
+        for args in [json!({ "keep": 0 }), json!({ "keep": 101 }), json!({})] {
+            assert!(app.dispatch("set_backup_keep", args).await.is_err());
+        }
+        app.dispatch("set_backup_keep", json!({ "keep": 3 }))
+            .await
+            .unwrap();
+        let saved = Config::load_or_create(&app.config_path).unwrap();
+        assert_eq!(saved.backup.keep, 3);
+        assert!(!saved.backup.prune);
     }
 
     #[tokio::test]

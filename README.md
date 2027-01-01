@@ -117,6 +117,7 @@ The settings panel opens in its own Steam window from **Steam → RuSteam**, wit
 | **Estimated FPS and HowLongToBeat times** on the library game page (opt-in, third-party data) | ✅ |
 | **Save tools**: open the save folder, back up and restore saves as zip files to any folder (D:\, OneDrive, ...) | ✅ |
 | Automatic backup when a game closes | ✅ |
+| **Disk manager** (games by size or last played) and backup space per game | 🧪 new in 0.3.0 |
 | **Sleep Mode**: limits the Steam interface's physical memory while a game runs (physical RAM ≈ 480 → ≈ 90 MB in tests) | ✅ |
 | **AC Safe Mode**: detects EAC / BattlEye / Vanguard and never intervenes in those games | ✅ |
 | **Series grouping**: groups your library into "Series: …" collections using Steam's franchise data | ✅ |
@@ -339,7 +340,8 @@ language = "en"                   # en | tr | ru | fr | es | pt
 [backup]
 # dir = 'D:\Backups'              # where save backups are written
 auto = false                      # back up automatically when a game closes
-keep = 10                         # backups kept per game
+prune = false                     # remove old backups (off: nothing is removed)
+keep = 10                         # backups kept per game when prune is on
 
 [launch]
 disable_gpu_compositing = false   # start Steam with -cef-disable-gpu-compositing (experimental)

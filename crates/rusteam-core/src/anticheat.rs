@@ -165,11 +165,28 @@ pub fn running_processes() -> Vec<Kind> {
 pub fn vdf_values(text: &str, key: &str) -> Vec<String> {
     text.lines()
         .filter_map(|line| {
-            let mut tokens = line.split('"').skip(1).step_by(2);
-            let (k, v) = (tokens.next()?, tokens.next()?);
-            k.eq_ignore_ascii_case(key).then(|| v.replace("\\\\", "\\"))
+            let mut chars = line.chars();
+            let k = quoted(&mut chars)?;
+            let v = quoted(&mut chars)?;
+            k.eq_ignore_ascii_case(key).then_some(v)
         })
         .collect()
+}
+
+/// The next `"..."` token, with `\"` and `\\` unescaped.
+fn quoted(chars: &mut std::str::Chars) -> Option<String> {
+    chars.find(|c| *c == '"')?;
+    let mut out = String::new();
+    loop {
+        match chars.next()? {
+            '"' => return Some(out),
+            '\\' => match chars.next()? {
+                c @ ('"' | '\\') => out.push(c),
+                c => out.extend(['\\', c]),
+            },
+            c => out.push(c),
+        }
+    }
 }
 
 /// Steam library folders: the Steam directory plus those listed in `libraryfolders.vdf`.

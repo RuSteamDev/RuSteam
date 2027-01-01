@@ -36,6 +36,9 @@
   #rusteam-modal .rs-art img { width: 100%; height: 110px; object-fit: contain; display: block; background: #060a0e; }
   #rusteam-modal .rs-art span { display: block; font-size: 11px; color: #8f98a0; margin-top: 3px; }
   #rusteam-modal .rs-row2 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+  #rusteam-modal .rs-bar { display: inline-block; width: 160px; height: 8px; background: #0e141b; border-radius: 4px; overflow: hidden; }
+  #rusteam-modal .rs-bar i { display: block; height: 100%; background: linear-gradient(90deg, #06bfff, #2d73ff); }
+  #rusteam-modal input[type=number] { width: 70px; background: #0e141b; color: #dcdedf; border: 1px solid #3d4450; padding: 5px 7px; border-radius: 2px; font-family: inherit; }
   .rs-ctx:hover, .rs-ctx:focus { background: #dcdedf !important; color: #171d25 !important; }
   `;
 
@@ -256,9 +259,11 @@
       h('button', { class: 'rs-btn sec', onclick: () => call('open_url', { url: info.page_url }).catch(() => {}) }, t('info_open')));
   }
 
-  async function renderSaves(root, appId) {
+  const fmtSize = (bytes) => (bytes && bytes < 1048576 ? Math.ceil(bytes / 1024) + ' KB' : fmtMB(bytes / 1048576));
+
+  async function renderSaves(root, appId, notice) {
     const info = await call('game_info', { app_id: appId });
-    const msg = h('div', { class: 'rs-desc' });
+    const msg = h('div', { class: 'rs-desc' + (notice ? ' rs-ok' : ''), role: 'status' }, notice || '');
     const say = (text, cls) => { msg.className = 'rs-desc ' + (cls || ''); msg.textContent = text; };
     const act = (label, fn, cls) => h('button', { class: 'rs-btn ' + (cls || ''), onclick: async (e) => {
       e.target.disabled = true;
@@ -278,6 +283,7 @@
     const items = (info.backup && info.backup.items) || [];
     const stamp = (secs) => new Date(secs * 1000).toLocaleString();
     const list = h('ul', { class: 'rs-list' });
+    const largest = Math.max(1, ...items.map((b) => b.size));
     for (const b of items) {
       let armed = false;
       const restoreBtn = h('button', { class: 'rs-btn sec' }, t('sv_restore'));
@@ -286,12 +292,29 @@
         restoreBtn.disabled = true;
         try {
           const r = await call('restore_backup', { app_id: appId, name: b.name });
-          say(t('sv_restored', { n: r.files_written }), 'rs-ok');
+          await renderSaves(root, appId, t('sv_restored', { n: r.files_written }));
+          return;
         } catch (e) { say(e.message || String(e), 'rs-err'); }
         armed = false; restoreBtn.textContent = t('sv_restore'); restoreBtn.disabled = false;
       });
-      list.append(h('li', null, h('span', null, stamp(b.created) + ' · ' + fmtMB(b.size / 1048576)), restoreBtn));
+      const bar = h('span', { class: 'rs-bar', 'aria-hidden': 'true' }, h('i', { style: 'width:' + Math.round(100 * b.size / largest) + '%' }));
+      list.append(h('li', null, h('span', null, stamp(b.created) + ' · ' + fmtSize(b.size)), bar, restoreBtn));
     }
+
+    const pruneInput = h('input', { type: 'checkbox', checked: !!(info.backup && info.backup.prune) });
+    const keepInput = h('input', { type: 'number', min: 1, max: 100, value: (info.backup && info.backup.keep) || 10, 'aria-label': t('sv_prune') });
+    pruneInput.addEventListener('change', async () => {
+      try { await call('set_setting', { key: 'backup_prune', value: pruneInput.checked }); say(t('sv_setting_saved'), 'rs-ok'); }
+      catch (e) { pruneInput.checked = !pruneInput.checked; say(e.message || String(e), 'rs-err'); }
+    });
+    keepInput.addEventListener('change', async () => {
+      try { await call('set_backup_keep', { keep: Number(keepInput.value) }); say(t('sv_setting_saved'), 'rs-ok'); }
+      catch (e) { say(e.message || String(e), 'rs-err'); }
+    });
+    const total = items.reduce((sum, b) => sum + b.size, 0);
+    const usage = info.backup && info.backup.dir
+      ? h('div', { class: 'rs-desc' }, t('sv_total', { game: fmtSize(total), all: fmtSize(info.backup.all_bytes || 0) }))
+      : null;
 
     setKids(root,
       info.found ? h('div', { class: 'rs-desc' }, t('sv_from', { page: info.page })) : h('div', { class: 'rs-warn' }, t('sv_no_data')),
@@ -304,6 +327,8 @@
         act(t('sv_browse'), async () => { const r = await call('pick_folder'); if (r.dir) await saveDir(r.dir); }, 'sec'),
         act(t('sv_save'), () => saveDir(dirInput.value), 'sec')),
       h('label', { class: 'rs-row2' }, autoInput, t('sv_auto')),
+      h('div', { class: 'rs-row2' }, h('label', { class: 'rs-row2' }, pruneInput, t('sv_prune')), keepInput),
+      usage,
       items.length ? h('div', { class: 'rs-desc' }, t('sv_list')) : null,
       items.length ? list : null,
       msg);

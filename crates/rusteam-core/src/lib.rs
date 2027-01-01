@@ -10,6 +10,7 @@ pub mod config;
 pub mod crash;
 pub mod daemon;
 pub mod diagnostics;
+pub mod disk;
 pub mod downloads;
 pub mod engine;
 pub mod error;

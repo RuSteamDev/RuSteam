@@ -4,6 +4,15 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+### Added
+- Disk manager in Library & Tools: installed games by size or last played date, with uninstall through Steam's own window.
+- Save backups: space used per backup, per game and in total.
+
+### Changed
+- Old save backups are no longer removed by default. "Keep only the newest backups" is now a setting, and it removes only backups made from this version on.
+
 ## [0.2.2] - 2026-12-31
 
 ### Added

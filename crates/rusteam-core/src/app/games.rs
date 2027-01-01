@@ -3,7 +3,7 @@
 //! page (nothing secret leaks other than the API key and local paths; the paths are save folders
 //! on the user's own machine).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -15,9 +15,12 @@ use serde_json::{json, Value};
 use super::App;
 use crate::anticheat::{self, AcStatus, StoreListing};
 use crate::diagnostics;
+use crate::disk;
+use crate::error::ConfigError;
 use crate::pcgw::{self, GameInfo};
 use crate::saves::{self, Location, PathVars};
 use crate::sgdb;
+use crate::state::State;
 use crate::steam::restart;
 
 type Reply = Result<Value, String>;
@@ -108,6 +111,9 @@ impl App {
             "backup_now" => self.backup_now(&args).await,
             "restore_backup" => self.restore(&args).await,
             "set_backup_dir" => self.set_backup_dir(&args),
+            "set_backup_keep" => self.set_backup_keep(&args),
+            "disk_games" => self.disk_games().await,
+            "uninstall_game" => self.uninstall_game(&args).await,
             "sgdb_set_key" => self.sgdb_set_key(&args).await,
             "sgdb_assets" => self.sgdb_assets(&args).await,
             "art_apply" => self.art_apply(&args).await,
@@ -192,13 +198,23 @@ impl App {
         let app_id = app_id(args)?;
         let this = Arc::clone(self);
         let result = blocking(move || this.info_and_locations(app_id)).await??;
-        let (backup_dir, _) = self.backup_settings();
+        let (backup_dir, keep) = self.backup_settings();
         let backups = backup_dir
             .as_deref()
             .map(|dir| saves::list_backups(dir, app_id))
             .unwrap_or_default();
+        let all_bytes = backup_dir.as_deref().map_or(0, saves::folder_size);
+        let backup = json!({
+            "dir": backup_dir,
+            "auto": self.config().backup.auto,
+            "items": backups,
+            "prune": self.config().backup.prune,
+            "keep": keep,
+            "all_bytes": all_bytes,
+        });
+        // The backup settings are global, so they are shown for games without wiki data too.
         let Some((info, locations)) = result else {
-            return Ok(json!({ "found": false }));
+            return Ok(json!({ "found": false, "backup": backup }));
         };
         Ok(json!({
             "found": true,
@@ -207,11 +223,7 @@ impl App {
             "page_url": info.page_url(),
             "video": info.video,
             "saves": locations,
-            "backup": {
-                "dir": backup_dir,
-                "auto": self.config().backup.auto,
-                "items": backups,
-            },
+            "backup": backup,
         }))
     }
 
@@ -237,8 +249,74 @@ impl App {
         let mut avoid: Vec<PathBuf> = locations.iter().map(|l| l.path.clone()).collect();
         avoid.extend(anticheat::find_install_dir(&self.steam, app_id));
         saves::validate_backup_dir(&dir, &avoid).map_err(|e| e.to_string())?;
-        saves::create_backup(app_id, &locations, &dir, SystemTime::now(), keep as usize)
-            .map_err(|e| e.to_string())
+        let path = saves::create_backup(app_id, &locations, &dir, SystemTime::now(), usize::MAX)
+            .map_err(|e| e.to_string())?;
+        // The backup itself succeeded: a failure here only means nothing gets pruned.
+        if let Err(error) = self.record_backup(app_id, &dir, &path, keep as usize) {
+            tracing::warn!(%error, "could not record the backup in state.toml");
+        }
+        Ok(path)
+    }
+
+    fn record_backup(
+        &self,
+        app_id: u32,
+        dir: &Path,
+        path: &Path,
+        keep: usize,
+    ) -> Result<(), ConfigError> {
+        let state_path = State::path_next_to(&self.config_path);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let prune = self.config().backup.prune;
+        State::update(&state_path, |state| {
+            state.backups.insert(name.into_owned());
+            if prune {
+                for old in saves::prune(app_id, dir, keep, |name| state.backups.contains(name)) {
+                    state.backups.remove(&old);
+                }
+            }
+        })
+    }
+
+    fn set_backup_keep(&self, args: &Value) -> Reply {
+        let keep = args
+            .get("keep")
+            .and_then(Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| (1..=100).contains(n))
+            .ok_or("keep_invalid")?;
+        self.update_config(|config| {
+            config.backup.keep = keep;
+            Ok(())
+        })?;
+        Ok(json!({ "keep": keep }))
+    }
+
+    async fn disk_games(&self) -> Reply {
+        let steam = self.steam.clone();
+        let games = blocking(move || disk::installed_games(&steam)).await?;
+        Ok(json!({ "games": games, "running": restart::running_game_id() }))
+    }
+
+    /// Only opens Steam's own uninstall dialog; RuSteam deletes nothing.
+    async fn uninstall_game(&self, args: &Value) -> Reply {
+        let app_id = app_id(args)?;
+        if restart::running_game_id() == Some(app_id)
+            || crate::sleep::current_game() == Some(app_id)
+        {
+            return Err("game_running_uninstall".to_string());
+        }
+        let steam = self.steam.clone();
+        let installed = blocking(move || disk::installed_games(&steam)).await?;
+        if !installed.iter().any(|game| game.app_id == app_id) {
+            return Err("game_not_installed".to_string());
+        }
+        let script =
+            format!("(SteamClient.URL.ExecuteSteamURL('steam://uninstall/{app_id}'), true)");
+        art::eval_in_steam_ui(self.port, &script)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(json!({ "opened": true }))
     }
 
     async fn backup_now(self: &Arc<Self>, args: &Value) -> Reply {

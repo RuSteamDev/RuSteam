@@ -752,11 +752,43 @@
         showToast(r.skipped ? t('tx_skipped', { n: r.skipped }) : t('tx_imported'));
       })), transferNote);
 
+    const diskOut = h('div');
+    const diskMsg = h('div', { class: 'rs-note', role: 'status' });
+    const diskSort = h('select', { 'aria-label': t('dk_sort') },
+      h('option', { value: 'size' }, t('dk_by_size')), h('option', { value: 'last_played' }, t('dk_by_played')));
+    let disk = null;
+    const drawDisk = () => {
+      const by = diskSort.value;
+      const games = [...disk.games].sort((a, b) => b[by] - a[by]);
+      const total = games.reduce((sum, g) => sum + g.size, 0);
+      diskMsg.textContent = games.length ? t('dk_total', { n: games.length, size: fmtMB(total / 1048576) }) : t('dk_none');
+      diskOut.replaceChildren(...games.map((g) => {
+        const btn = h('button', { class: 'rs-btn', type: 'button', disabled: disk.running === g.app_id, 'aria-label': t('dk_uninstall') + ': ' + g.name }, t('dk_uninstall'));
+        btn.addEventListener('click', async () => {
+          try { await call('uninstall_game', { app_id: g.app_id }); diskMsg.textContent = t('dk_opened'); }
+          catch (e) { showError(e); }
+        });
+        const played = g.last_played ? new Date(g.last_played * 1000).toLocaleDateString() : t('dk_never');
+        return row(g.name, btn, fmtMB(g.size / 1048576) + ' · ' + played);
+      }));
+    };
+    const loadDisk = async () => {
+      try { disk = await call('disk_games'); drawDisk(); } catch (e) { showError(e); }
+    };
+    diskSort.addEventListener('change', () => { if (disk) drawDisk(); });
+    const diskReload = h('button', { class: 'rs-btn', type: 'button' }, t('dk_refresh'));
+    diskReload.addEventListener('click', loadDisk);
+    loadDisk();
+    const diskCard = section(t('card_disk'), h('div', { class: 'rs-desc' }, t('dk_desc')),
+      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin:8px 0' }, diskSort, diskReload), diskMsg,
+      h('div', { style: 'max-height:320px;overflow-y:auto' }, diskOut));
+    diskCard.classList.add('wide');
+
     const tabs = [
       ['general', 'nav_general', [languageCard(), statusCard, hideCard, updatesCard, shortcutsCard, transferCard, feedbackCard]],
       ['themes', 'nav_themes', [interfaceCard, themeCard]],
       ['perf', 'nav_perf', [perfCard, memBox, downloadCard, launchCard]],
-      ['library', 'nav_library', [randomCard, seriesCard, dataCard]],
+      ['library', 'nav_library', [randomCard, seriesCard, dataCard, diskCard]],
     ];
     const buttons = [];
     const grids = [];

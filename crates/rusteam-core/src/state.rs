@@ -28,6 +28,8 @@ pub struct State {
     pub onboarding_shown: bool,
     /// IDs of the series collections RuSteam created; no other collection is ever changed or deleted.
     pub series_collections: Vec<String>,
+    /// File names of the save backups RuSteam created; only these are ever pruned.
+    pub backups: std::collections::BTreeSet<String>,
     /// Steam's news popups setting before the panel first changed it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub popups_before: Option<bool>,
@@ -72,6 +74,15 @@ impl State {
 
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
         write_atomic(path, &toml::to_string_pretty(self)?)
+    }
+
+    /// Load, change and save as one step, so concurrent writers cannot drop each other's entries.
+    pub fn update(path: &Path, change: impl FnOnce(&mut Self)) -> Result<(), ConfigError> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = Self::load(path)?;
+        change(&mut state);
+        state.save(path)
     }
 }
 
