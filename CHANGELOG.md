@@ -4,6 +4,8 @@ This project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
 ### Added
 - Disk manager in Library & Tools: installed games by size or last played date, with uninstall through Steam's own window.
 - Save backups: space used per backup, per game and in total.
